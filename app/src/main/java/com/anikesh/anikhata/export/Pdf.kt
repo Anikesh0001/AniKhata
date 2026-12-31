@@ -204,11 +204,12 @@ object Documents {
         }
     }
 
-    fun receipt(pages: Pages, c: Customer, loan: Loan, r: Receipt, balance: Long) {
+    fun receipt(pages: Pages, c: Customer, loan: Loan, r: Receipt, balance: Long, covers: List<Due> = emptyList()) {
         Sheet(pages).apply {
             letterhead(t("Receipt", "रसीद") + if (r.voided) " (${t("CANCELLED", "रद्द")})" else "", listOf(r.code, r.date.show()))
             heading(r.amount.rs(), t("Received from ${c.name}", "${c.name} से जमा"))
             line(t("Towards", "किस मद में"), r.kind.label)
+            if (covers.isNotEmpty()) line(t("Paid for", "किस तारीख का"), covers.span())
             line(t("Paid by", "भुगतान"), r.mode.label)
             line(t("Loan", "लोन"), "${loan.code} · ${loan.type.label} · ${loan.principal.rs()}")
             line(t("Balance after this", "इसके बाद बाकी"), balance.rs())

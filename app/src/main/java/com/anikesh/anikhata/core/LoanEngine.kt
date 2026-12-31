@@ -7,6 +7,14 @@ import java.time.temporal.ChronoUnit
 /** One amount that falls due on one day: an instalment, or a month's interest. */
 data class Due(val date: LocalDate, val amount: Long)
 
+/** One instalment and the payments that filled it. */
+data class DayPaid(val date: LocalDate, val amount: Long, val parts: List<Pair<Receipt, Long>>) {
+    val paid get() = parts.sumOf { it.second }
+    val full get() = paid >= amount
+    /** The day the last of it came in. */
+    val paidOn get() = parts.lastOrNull()?.first?.date
+}
+
 data class LoanState(
     /** Still owed on the loan itself, penalties aside. */
     val balance: Long,
@@ -69,6 +77,32 @@ object LoanEngine {
         }
         return out
     }
+
+    /**
+     * Shares the payments out over the instalments, oldest unpaid first: 300 after three
+     * missed days of 100 is 100 for each. The receipts keep their real date and amount.
+     */
+    fun days(loan: Loan, receipts: List<Receipt>): List<DayPaid> {
+        val pays = receipts.filter { it.loanId == loan.id && !it.voided && it.kind == ReceiptKind.INSTALMENT }.sortedWith(compareBy({ it.date }, { it.createdAt }))
+        var i = 0
+        var left = pays.firstOrNull()?.amount ?: 0
+        return schedule(loan).map { due ->
+            var need = due.amount
+            val parts = ArrayList<Pair<Receipt, Long>>()
+            while (need > 0 && i < pays.size) {
+                val n = minOf(need, left)
+                if (n > 0) parts += pays[i] to n
+                need -= n
+                left -= n
+                if (left == 0L) { i++; left = pays.getOrNull(i)?.amount ?: 0 }
+            }
+            DayPaid(due.date, due.amount, parts)
+        }
+    }
+
+    /** The dates one receipt paid for, and how much went to each. */
+    fun covers(loan: Loan, receipts: List<Receipt>, receiptId: String): List<Due> =
+        days(loan, receipts).mapNotNull { d -> d.parts.filter { it.first.id == receiptId }.sumOf { it.second }.takeIf { it > 0 }?.let { Due(d.date, it) } }
 
     /** Interest that has fallen due on an interest-only loan, up to and including [asOf]. */
     fun interestCharges(loan: Loan, receipts: List<Receipt>, asOf: LocalDate): List<Due> {

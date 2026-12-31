@@ -199,6 +199,7 @@ fun LoanScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
         if (l.discount > 0) Fact(t("Discount given", "छूट दी"), l.discount.shown())
         Fact(if (l.closed) t("Profit on this loan", "इस लोन पर मुनाफ़ा") else t("Profit so far", "अब तक मुनाफ़ा"), LoanEngine.profit(l, receipts).shown())
         if (l.notes.isNotEmpty()) Fact(t("Notes", "नोट"), l.notes)
+        if (l.hasInstalments) Days(l, receipts, go)
         Section(t("Payments", "जमा") + if (receipts.isEmpty()) "" else " (${receipts.size})")
         if (receipts.isEmpty()) Hint(t("Nothing received yet.", "अभी कुछ जमा नहीं हुआ।"))
         receipts.forEach { ReceiptLine(it, null, go) }
@@ -206,6 +207,46 @@ fun LoanScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
     }
     if (ask == "delete") Confirm(t("Delete this loan?", "यह लोन हटाएं?"), t("The loan, its payments and its files disappear from the book and all reports. This is for entries made by mistake.", "लोन, उसकी जमा रकम और फ़ाइलें खाते और रिपोर्ट से हट जाएंगी। यह सिर्फ़ गलती से बनी एंट्री के लिए है।"), t("Delete", "हटाएं"), { ask = "" }) { back(); App.repo.deleteLoan(id) }
     if (ask == "reopen") Confirm(t("Reopen this loan?", "यह लोन फिर खोलें?"), t("Payments stay. Any discount given at closing is taken back.", "जमा रकम रहेगी। बंद करते समय दी छूट वापस हो जाएगी।"), t("Reopen", "खोलें"), { ask = "" }) { App.repo.reopenLoan(id) }
+}
+
+/** Every instalment up to today, and any paid ahead, with the payment that filled it. */
+@Composable
+private fun Days(l: Loan, receipts: List<Receipt>, go: (String) -> Unit) {
+    val today = LocalDate.now()
+    val list = LoanEngine.days(l, receipts).filter { it.parts.isNotEmpty() || (!l.closed && it.date <= today) }.reversed()
+    if (list.isEmpty()) return
+    var all by rememberSaveable { mutableStateOf(false) }
+    val inks = LocalInks.current
+    Section(if (l.type == LoanType.DAILY) t("Day by day", "रोज़ का हिसाब") else t("Instalment by instalment", "हर किस्त का हिसाब"))
+    (if (all) list else list.take(10)).forEach { d ->
+        val on = d.paidOn
+        val late = !d.full && d.date < today
+        val sub = when {
+            on == null -> if (late) t("Not paid", "नहीं दिया") else t("Due today", "आज देना है")
+            !d.full -> t("Part paid, ${(d.amount - d.paid).shown()} left", "कुछ जमा, ${(d.amount - d.paid).shown()} बाकी")
+            on > d.date -> t("Paid late, on ${on.show()}", "देर से, ${on.show()} को जमा")
+            on < d.date -> t("Paid ahead, on ${on.show()}", "पहले ही, ${on.show()} को जमा")
+            else -> t("Paid", "जमा")
+        }
+        Line(d.date.show(), sub, (if (d.parts.isEmpty()) d.amount else d.paid).shown(), d.parts.lastOrNull()?.first?.code ?: "",
+            if (d.full) inks.received else if (late) inks.late else androidx.compose.ui.graphics.Color.Unspecified,
+            if (late) inks.late else androidx.compose.ui.graphics.Color.Unspecified) {
+            val r = d.parts.lastOrNull()?.first
+            go(if (d.full && r != null) "receipt/${r.id}" else "collect/${l.id}")
+        }
+    }
+    if (!all && list.size > 10) TextButton({ all = true }) { Text(t("Show all ${list.size}", "सभी ${list.size} दिखाएं")) }
+}
+
+/** Where one payment went, date by date. */
+@Composable
+private fun Covers(list: List<Due>) {
+    if (list.size < 2) return
+    Panel {
+        Text(t("Goes to these dates", "इन तारीखों में जाएगा"), style = MaterialTheme.typography.titleMedium)
+        list.take(10).forEach { Fact(it.date.show(), it.amount.rs()) }
+        if (list.size > 10) Hint(t("and ${list.size - 10} more, up to ${list.last().date.show()}", "और ${list.size - 10}, ${list.last().date.show()} तक"))
+    }
 }
 
 /** Names that can have taken the money: the owner, and anyone who collects for them. */
@@ -280,6 +321,10 @@ fun CollectForm(loanId: String, receiptId: String, onDate: String?, back: () -> 
         val kinds = (if (loan.hasInstalments) listOf(ReceiptKind.INSTALMENT) else listOf(ReceiptKind.INTEREST, ReceiptKind.PRINCIPAL)) + if (now.penaltyDue > 0 || old?.kind == ReceiptKind.PENALTY) listOf(ReceiptKind.PENALTY) else emptyList()
         if (kinds.size > 1) Choices(kinds, kind, { it.label }) { if (old == null) fill(it) else kind = it }
         AmountField(t("Amount received", "जमा रकम"), amount, { amount = it }, error = if (tried || (max != null && a > max)) problem else null)
+        if (kind == ReceiptKind.INSTALMENT && problem == null) {
+            val trial = (old ?: Receipt("new", "", loan.id, loan.customerId, a, kind, mode, LocalDate.now(), createdAt = Long.MAX_VALUE)).copy(amount = a, kind = kind, date = LocalDate.parse(date), voided = false)
+            Covers(LoanEngine.covers(loan, others + trial, trial.id))
+        }
         DateField(t("Date received", "जमा की तारीख"), date, { date = it }, min = loan.start, hint = t("Paid earlier? Choose that day. Balances and penalties adjust.", "पहले जमा हुआ था? वही दिन चुनें। बाकी और जुर्माना अपने आप ठीक होगा।"))
         Hint(t("Paid by", "भुगतान का तरीका"), Modifier.padding(top = 14.dp))
         Choices(PayMode.entries, mode, { it.label }) { mode = it }
@@ -296,7 +341,8 @@ fun ReceiptScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
     val data = load(id) {
         App.repo.receipt(id)?.let { r ->
             val l = App.repo.loan(r.loanId) ?: return@let null
-            Triple(r, l, App.repo.customer(r.customerId) ?: return@let null) to LoanEngine.balanceAfter(l, App.repo.receiptsOfLoan(l.id), r)
+            val all = App.repo.receiptsOfLoan(l.id)
+            Triple(Triple(r, l, App.repo.customer(r.customerId) ?: return@let null), LoanEngine.balanceAfter(l, all, r), LoanEngine.covers(l, all, r.id))
         }
     }
     Page(data?.first?.first?.code ?: "", back, actions = {
@@ -304,8 +350,9 @@ fun ReceiptScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
     }) {
         val (r, l, c) = data?.first ?: return@Page
         val balance = data.second
+        val covers = data.third
         fun pdf(then: (File) -> Unit) { scope.launch {
-            runCatching { withContext(Dispatchers.IO) { Share.newFile(context, "Receipt-${r.code}.pdf").also { f -> PdfPages().also { inLanguage(App.prefs.messageHindi) { Documents.receipt(it, c, l, r, balance) } }.save(f) } } }
+            runCatching { withContext(Dispatchers.IO) { Share.newFile(context, "Receipt-${r.code}.pdf").also { f -> PdfPages().also { inLanguage(App.prefs.messageHindi) { Documents.receipt(it, c, l, r, balance, covers) } }.save(f) } } }
                 .onSuccess(then).onFailure { Share.toast(context, t("Could not make the PDF", "PDF नहीं बनी")) }
         } }
         Figure(if (r.voided) t("Cancelled receipt", "रद्द रसीद") else t("Received", "जमा"), r.amount.rs(), color = if (r.voided) MaterialTheme.colorScheme.onSurfaceVariant else LocalInks.current.received)
@@ -313,13 +360,15 @@ fun ReceiptScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
             Fact(t("From", "किससे"), c.name)
             Fact(t("Date", "तारीख"), r.date.show())
             Fact(t("Towards", "किस मद में"), r.kind.label)
+            if (covers.size == 1) Fact(t("Paid for", "किस तारीख का"), covers[0].date.show())
             Fact(t("Paid by", "भुगतान"), r.mode.label)
             if (r.collector.isNotEmpty()) Fact(t("Received by", "लेने वाला"), r.collector)
             if (!r.voided) Fact(t("Balance after this", "इसके बाद बाकी"), balance.rs())
             if (r.note.isNotEmpty()) Fact(t("Note", "नोट"), r.note)
         }
+        Covers(covers)
         MessageLanguage(Modifier.padding(top = 12.dp))
-        if (c.phone.isNotEmpty()) MessageButtons(c.phone, { Messages.receipt(c, l, r, balance) }, Modifier.padding(top = 8.dp))
+        if (c.phone.isNotEmpty()) MessageButtons(c.phone, { Messages.receipt(c, l, r, balance, covers) }, Modifier.padding(top = 8.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigIconButton(Icons.Filled.Share, t("Share PDF", "PDF भेजें"), Modifier.weight(1f)) { pdf { Share.files(context, listOf(it), "application/pdf") } }
             BigIconButton(Icons.Filled.Print, t("Print", "प्रिंट"), Modifier.weight(1f)) { pdf { Share.print(context, it) } }

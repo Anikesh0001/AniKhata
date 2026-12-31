@@ -57,6 +57,21 @@ class CoreTest {
         assertEquals(rs(11760), s.balance)
     }
 
+    @Test fun oneLumpFillsTheSkippedDays() {
+        val loan = daily.copy(instalment = rs(100), total = rs(10000), principal = rs(9000), penalty = 0)
+        val first = receipt(loan, rs(100), jan1.plusDays(1))
+        val lump = receipt(loan, rs(300), jan1.plusDays(4), id = "lump") // days 2, 3 and 4 together
+        assertEquals((2L..4L).map { Due(jan1.plusDays(it), rs(100)) }, LoanEngine.covers(loan, listOf(lump, first), "lump"))
+        val s = LoanEngine.state(loan, listOf(first, lump), jan1.plusDays(4))
+        assertEquals(0, s.dueNow); assertEquals(0, s.daysLate); assertEquals(4, s.instalmentsPaid)
+        // Not a round number: the last day stays part paid, and the next payment finishes it first.
+        val odd = lump.copy(amount = rs(250)); val next = receipt(loan, rs(100), jan1.plusDays(5), id = "next")
+        val d = LoanEngine.days(loan, listOf(first, odd, next))
+        assertEquals(listOf(rs(50), rs(50)), d[3].parts.map { it.second }); assertEquals(rs(50), d[4].paid); assertFalse(d[4].full)
+        // A cancelled payment lets go of its days.
+        assertTrue(LoanEngine.covers(loan, listOf(first, lump.copy(voided = true)), "lump").isEmpty())
+    }
+
     @Test fun payingAheadIsNotOverdue() {
         val s = LoanEngine.state(daily, listOf(receipt(daily, rs(1200), jan1)), jan1.plusDays(5))
         assertEquals(0, s.dueNow); assertEquals(0, s.missed); assertEquals(jan1.plusDays(11), s.nextDue)
@@ -113,6 +128,11 @@ class CoreTest {
                 }
             }
             val s = LoanEngine.state(loan, receipts, today)
+            if (loan.hasInstalments) {
+                val days = LoanEngine.days(loan, receipts)
+                assertEquals("days $n", s.paid, days.sumOf { it.paid }); assertEquals("days $n", s.instalmentsPaid, days.count { it.full })
+                receipts.forEach { r -> assertEquals("days $n", r.amount, LoanEngine.covers(loan, receipts, r.id).sumOf { it.amount }) }
+            }
             val full = Ledger.statement(listOf(loan), receipts, null, today)
             assertEquals("case $n", s.toClose, full.closing)
             val mid = jan1.plusDays(rnd.nextLong(0, 200)).coerceAtMost(today)

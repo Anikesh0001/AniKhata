@@ -77,6 +77,21 @@ class NewScreensTest : ScreenHarness() {
         assertEquals("", repo.customer(c.id)!!.photoId)
     }
 
+    @Test fun aLumpPaymentGoesToEachSkippedDay() {
+        start(); see("Collect today")
+        rule.onAllNodes(hasText("Sunita Devi") and hasClickAction()).onFirst().performScrollTo().performClick()
+        val today = LocalDate.now()
+        type("Amount received", "360"); see("Goes to these dates"); shot("40-lump-preview")
+        tap("Save ₹360"); see("Balance after this"); see("Goes to these dates"); shot("41-lump-receipt")
+        val r = repo.receipts().first { it.amount == 36000L }
+        assertEquals("the cash stays on the day it came", today, r.date)
+        assertEquals(listOf(3L, 2L, 1L).map { today.minusDays(it) }, LoanEngine.covers(repo.loan(r.loanId)!!, repo.receiptsOfLoan(r.loanId), r.id).map { it.date })
+        tap("SMS"); sent().getStringExtra("sms_body")!!.let { assertTrue(it, it.contains("Paid for: ") && it.contains("(3 instalments)")) }
+        tap("Open loan L-0001"); see("Day by day"); see("Paid late, on"); see("Due today")
+        rule.onNodeWithText("Day by day").performScrollTo(); shot("42-day-by-day")
+        rule.onAllNodesWithText("Not paid").assertCountEquals(0)
+    }
+
     @Test fun backupSaysWhatIsMissingAndTakesAFolder() {
         start(); tap("Settings"); tap("Backup and restore"); tap("Save backup"); see("at least 8 characters")
         type("Backup password", "correct horse"); tap("Save backup"); see("in both boxes")

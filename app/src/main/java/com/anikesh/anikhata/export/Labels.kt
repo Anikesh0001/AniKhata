@@ -41,6 +41,13 @@ val Entry.label get() = when (type) {
         ?: t("Received", "जमा")
 }
 
+/** "28 Dec 2026 to 30 Dec 2026 (3 instalments)" */
+fun List<Due>.span(): String = when (size) {
+    0 -> ""
+    1 -> first().date.show()
+    else -> t("${first().date.show()} to ${last().date.show()} ($size instalments)", "${first().date.show()} से ${last().date.show()} ($size किस्तें)")
+}
+
 /** Texts to customers, in the language chosen for messages. */
 object Messages {
     /** English texts say Rs: the rupee sign alone would make an SMS cost more than twice as much. */
@@ -52,7 +59,7 @@ object Messages {
         return listOf(p.business.takeIf { it != p.ownerName }.orEmpty(), name, p.phone).filter { it.isNotBlank() }.joinToString("\n")
     }
 
-    fun receipt(c: Customer, loan: Loan, r: Receipt, balance: Long, hindi: Boolean = App.prefs.messageHindi): String = inLanguage(hindi) {
+    fun receipt(c: Customer, loan: Loan, r: Receipt, balance: Long, covers: List<Due> = emptyList(), hindi: Boolean = App.prefs.messageHindi): String = inLanguage(hindi) {
         buildString {
             append(t("Namaste ${c.name},", "नमस्ते ${c.name} जी,")).append("\n\n")
             append(if (r.voided) t("This receipt has been cancelled.", "यह रसीद रद्द कर दी गई है।") else t("We have received your payment.", "आपका भुगतान मिल गया है।")).append("\n\n")
@@ -60,6 +67,7 @@ object Messages {
             append(t("Loan", "लोन")).append(": ${loan.code}\n")
             append(t("Amount", "रकम")).append(": ${r.amount.text()} (${r.kind.label}, ${r.mode.label})\n")
             append(t("Date", "तारीख")).append(": ${r.date.show()}\n")
+            if (covers.isNotEmpty()) append(t("Paid for", "किस तारीख का")).append(": ${covers.span()}\n")
             if (!r.voided) append(t("Balance after this", "इसके बाद बाकी")).append(": ${balance.text()}\n")
             append("\n").append(App.prefs.footer.ifBlank { t("Thank you.", "धन्यवाद।") })
             append("\n\n").append(signature())
