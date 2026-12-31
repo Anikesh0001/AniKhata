@@ -120,7 +120,8 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
             Choices(listOf(true, false), fromStart, {
                 if (it) t("Same day as the loan", "लोन वाले दिन ही") else when (type) { LoanType.DAILY -> t("Next day", "अगले दिन"); LoanType.WEEKLY -> t("After a week", "एक हफ़्ते बाद"); else -> t("After a month", "एक महीने बाद") }
             }) { fromStart = it }
-            Toggle(t("Skip Sundays", "रविवार छोड़ें"), t("Nothing falls due on a Sunday", "रविवार को कुछ देना नहीं होगा"), skip) { skip = it }
+            // Instalments run every day. Only a loan saved with Sundays off, before 1.4.1, can still switch that.
+            if (old?.skipSundays == true) Toggle(t("Skip Sundays", "रविवार छोड़ें"), t("Nothing falls due on a Sunday", "रविवार को कुछ देना नहीं होगा"), skip) { skip = it }
         } else {
             Field(t("Interest per month (%)", "महीने का ब्याज (%)"), rate, { v -> rate = v.filter { it.isDigit() || it == '.' }.take(6) }, keyboard = KeyboardType.Decimal, hint = if (p > 0 && r > 0) t("${Money.percentOf(p, r).rs()} each month", "हर महीने ${Money.percentOf(p, r).rs()}") else null)
             DateField(t("Return by (optional)", "कब तक लौटाना है (ज़रूरी नहीं)"), dueDate, { dueDate = it }, min = startDate.plusDays(1), max = null, clearable = true)

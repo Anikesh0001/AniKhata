@@ -95,12 +95,15 @@ class NewScreensTest : ScreenHarness() {
     @Test fun payingDoubleOnTheLoanDateIsTodayAndTomorrow() {
         start(); tap("Customers"); tap("Imran Sheikh"); tap("Give loan")
         type("Amount given", "18000"); type("How many days", "100"); type("Each instalment", "200")
-        see("Same day as the loan"); rule.onNode(hasText("First instalment")).performScrollTo(); shot("43-first-instalment"); tap("Save loan")
+        see("Same day as the loan"); rule.onAllNodesWithText("Skip Sundays").assertCountEquals(0); rule.onNode(hasText("First instalment")).performScrollTo(); shot("43-first-instalment"); tap("Save loan")
         tap("Receive payment"); see("Save ₹200"); type("Amount received", "400"); see("Goes to these dates"); tap("Save ₹400"); see("Balance after this")
         val r = repo.receipts().first { it.amount == 40000L }
         assertEquals(listOf(LocalDate.now(), LocalDate.now().plusDays(1)), LoanEngine.covers(repo.loan(r.loanId)!!, repo.receiptsOfLoan(r.loanId), r.id).map { it.date })
         icon("Back"); icon("Edit"); see("First instalment"); tap("Next day"); tap("Save loan"); see("Day by day")
         assertFalse(repo.loan(r.loanId)!!.fromStart)
+        // An older loan with Sundays off keeps its dates until the switch is turned off.
+        repo.saveLoan(repo.loan(r.loanId)!!.copy(skipSundays = true)); icon("Edit"); tap("Skip Sundays"); tap("Save loan"); see("Day by day")
+        assertFalse(repo.loan(r.loanId)!!.skipSundays)
     }
 
     @Test fun backupSaysWhatIsMissingAndTakesAFolder() {
