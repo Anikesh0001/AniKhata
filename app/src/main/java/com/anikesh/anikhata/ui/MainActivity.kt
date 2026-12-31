@@ -86,6 +86,7 @@ fun Root(activity: MainActivity?) {
     when {
         App.prefs.ownerName.isEmpty() -> Welcome()
         Lock.locked -> LockScreen(activity)
+        App.prefs.phone.isEmpty() -> Welcome()
         else -> holder.SaveableStateProvider("app") { Screens(rememberNavController(), activity) }
     }
 }

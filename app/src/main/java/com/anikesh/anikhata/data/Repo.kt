@@ -78,7 +78,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
         put("customers", r.id, isNew, ContentValues().apply {
             put("code", r.code); put("name", r.name); put("phone", r.phone); put("area", r.area); put("address", r.address)
             put("notes", r.notes); put("aadhaar_enc", r.aadhaarEnc); put("aadhaar_last4", r.aadhaarLast4)
-            put("photo_id", r.photoId); put("created_at", r.createdAt)
+            put("photo_id", r.photoId); put("created_at", r.createdAt); put("father", r.father)
         })
         r
     }
@@ -89,7 +89,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
         val gone = owners.flatMap(::attachments)
         write {
             // The entry stays so old reports still add up, but identity details go.
-            db.execSQL("UPDATE customers SET deleted = 1, aadhaar_enc = '', aadhaar_last4 = '', photo_id = '' WHERE id = ?", arrayOf(id))
+            db.execSQL("UPDATE customers SET deleted = 1, aadhaar_enc = '', aadhaar_last4 = '', photo_id = '', father = '' WHERE id = ?", arrayOf(id))
             owners.forEach { db.delete("attachments", "owner_id = ?", arrayOf(it)) }
         }
         gone.forEach { file(it.id).delete() }
@@ -194,6 +194,14 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
         } catch (e: Exception) { target.delete(); throw e }
     }
 
+    /** The picture is kept with the customer's other files and shown as their face. */
+    fun setCustomerPhoto(customerId: String, name: String, photo: File) {
+        val a = addAttachment(customerId, name, "image/jpeg", photo.inputStream())
+        write { db.execSQL("UPDATE customers SET photo_id = ? WHERE id = ?", arrayOf(a.id, customerId)) }
+    }
+
+    fun clearCustomerPhoto(customerId: String) = write { db.execSQL("UPDATE customers SET photo_id = '' WHERE id = ?", arrayOf(customerId)) }
+
     fun deleteAttachment(id: String) {
         write {
             db.delete("attachments", "id = ?", arrayOf(id))
@@ -215,7 +223,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
     private fun Cursor.day(n: String) = s(n).takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
 
     private fun customer(c: Cursor) = Customer(c.s("id"), c.s("code"), c.s("name"), c.s("phone"), c.s("area"), c.s("address"), c.s("notes"),
-        c.s("aadhaar_enc"), c.s("aadhaar_last4"), c.s("photo_id"), c.l("created_at"))
+        c.s("aadhaar_enc"), c.s("aadhaar_last4"), c.s("photo_id"), c.l("created_at"), c.s("father"))
     private fun loan(c: Cursor) = Loan(c.s("id"), c.s("code"), c.s("customer_id"), LoanType.valueOf(c.s("type")), c.l("principal"), c.day("start")!!,
         c.l("count").toInt(), c.l("instalment"), c.l("total"), c.getDouble(c.getColumnIndexOrThrow("rate")), c.day("due_date"), c.l("fee"),
         c.l("skip_sundays") == 1L, c.l("penalty"), c.s("notes"), c.day("closed_on"), c.l("discount"), c.l("closing_interest"), c.l("reminded_at"), c.l("created_at"))
@@ -226,12 +234,12 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
 
 class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, VERSION) {
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         val TABLES = listOf("customers", "loans", "receipts", "collectors", "attachments", "counters")
 
         /**
          * To change the database in an app update: raise VERSION and add the next
-         * entry here, e.g. 2 to listOf("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''").
+         * entry here, e.g. 4 to listOf("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''").
          * Never edit an entry that has shipped. Installed phones run only the new
          * ones, so everybody's records carry over.
          */
@@ -261,6 +269,7 @@ class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null
             // 1.1.0 added the payment mode OTHER. No table changes, but an older app
             // could not read it, and this number makes it refuse such a backup.
             2 to emptyList(),
+            3 to listOf("ALTER TABLE customers ADD COLUMN father TEXT NOT NULL DEFAULT ''"),
         )
     }
 

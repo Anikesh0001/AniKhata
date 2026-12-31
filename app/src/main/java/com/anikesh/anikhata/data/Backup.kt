@@ -3,6 +3,8 @@ package com.anikesh.anikhata.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,6 +34,34 @@ class Backup(private val context: Context, private val repo: Repo, private val p
         prefs.lastBackup = System.currentTimeMillis()
     }
 
+    class FolderGone : IOException("The backup folder cannot be opened")
+
+    /** Makes a new file in the folder the user chose. Earlier backups there are left alone. */
+    fun writeToFolder(folder: Uri, name: String, password: String) {
+        val cr = context.contentResolver
+        val dir = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        val file = runCatching { DocumentsContract.createDocument(cr, dir, "application/octet-stream", name) }.getOrNull() ?: throw FolderGone()
+        val before = prefs.lastBackup
+        try {
+            (cr.openOutputStream(file, "w") ?: throw FolderGone()).use { write(it, password) }
+        } catch (e: Exception) {
+            // Half a backup must not be mistaken for a whole one.
+            prefs.lastBackup = before
+            runCatching { DocumentsContract.deleteDocument(cr, file) }
+            throw e
+        }
+    }
+
+    /** "Backups/AniKhata" for the phone's own storage, otherwise the name the storage app gives it. */
+    fun folderName(folder: Uri): String {
+        val id = DocumentsContract.getTreeDocumentId(folder)
+        if (folder.authority == "com.android.externalstorage.documents") return id.substringAfter(':').ifEmpty { id }
+        return runCatching {
+            context.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(folder, id), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: id
+    }
+
     private fun dump(): JSONObject {
         val tables = JSONObject()
         for (t in Db.TABLES) {
@@ -53,7 +83,7 @@ class Backup(private val context: Context, private val repo: Repo, private val p
             tables.put(t, rows)
         }
         val settings = JSONObject()
-        Prefs.PORTABLE.forEach { settings.put(it, prefs.sp.getString(it, "")) }
+        Prefs.PORTABLE.forEach { settings.put(it, prefs.sp.getString(it, Prefs.DEFAULTS[it] ?: "")) }
         return JSONObject().put("schema", Db.VERSION).put("createdAt", System.currentTimeMillis()).put("tables", tables).put("settings", settings)
     }
 

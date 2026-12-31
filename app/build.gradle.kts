@@ -56,7 +56,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "1200m"
-            it.maxParallelForks = 2
+            it.maxParallelForks = 3
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         }
     }

@@ -30,6 +30,7 @@ import com.anikesh.anikhata.BuildConfig
 import com.anikesh.anikhata.core.*
 import com.anikesh.anikhata.data.*
 import com.anikesh.anikhata.export.*
+import com.anikesh.anikhata.inLanguage
 import com.anikesh.anikhata.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -304,7 +305,7 @@ fun ReceiptScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
         val (r, l, c) = data?.first ?: return@Page
         val balance = data.second
         fun pdf(then: (File) -> Unit) { scope.launch {
-            runCatching { withContext(Dispatchers.IO) { Share.newFile(context, "Receipt-${r.code}.pdf").also { f -> PdfPages().also { Documents.receipt(it, c, l, r, balance) }.save(f) } } }
+            runCatching { withContext(Dispatchers.IO) { Share.newFile(context, "Receipt-${r.code}.pdf").also { f -> PdfPages().also { inLanguage(App.prefs.messageHindi) { Documents.receipt(it, c, l, r, balance) } }.save(f) } } }
                 .onSuccess(then).onFailure { Share.toast(context, t("Could not make the PDF", "PDF नहीं बनी")) }
         } }
         Figure(if (r.voided) t("Cancelled receipt", "रद्द रसीद") else t("Received", "जमा"), r.amount.rs(), color = if (r.voided) MaterialTheme.colorScheme.onSurfaceVariant else LocalInks.current.received)
@@ -317,7 +318,8 @@ fun ReceiptScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
             if (!r.voided) Fact(t("Balance after this", "इसके बाद बाकी"), balance.rs())
             if (r.note.isNotEmpty()) Fact(t("Note", "नोट"), r.note)
         }
-        if (c.phone.isNotEmpty()) MessageButtons(c.phone, { Messages.receipt(c, l, r, balance) }, Modifier.padding(top = 12.dp))
+        MessageLanguage(Modifier.padding(top = 12.dp))
+        if (c.phone.isNotEmpty()) MessageButtons(c.phone, { Messages.receipt(c, l, r, balance) }, Modifier.padding(top = 8.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigIconButton(Icons.Filled.Share, t("Share PDF", "PDF भेजें"), Modifier.weight(1f)) { pdf { Share.files(context, listOf(it), "application/pdf") } }
             BigIconButton(Icons.Filled.Print, t("Print", "प्रिंट"), Modifier.weight(1f)) { pdf { Share.print(context, it) } }

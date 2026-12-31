@@ -29,23 +29,31 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun Welcome() {
-    var name by rememberSaveable { mutableStateOf("") }
-    var business by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    val badPhone = phone.isNotEmpty() && Phone.normalize(phone) == null
+    // Also shown, filled in, to someone who set up before the mobile number was required.
+    val known = App.prefs.ownerName.isNotEmpty()
+    var name by rememberSaveable { mutableStateOf(App.prefs.ownerName) }
+    var business by rememberSaveable { mutableStateOf(App.prefs.business) }
+    var phone by rememberSaveable { mutableStateOf(App.prefs.phone) }
+    var tried by rememberSaveable { mutableStateOf(false) }
+    val badPhone = Phone.normalize(phone) == null
     Page("AniKhata", bottom = {
-        BottomAction(t("Start my book", "खाता शुरू करें"), name.isNotBlank() && !badPhone) {
-            App.prefs.business = business.trim(); App.prefs.phone = Phone.normalize(phone) ?: ""
-            App.prefs.ownerName = name.trim()
+        BottomAction(if (known) t("Save", "सेव करें") else t("Start my book", "खाता शुरू करें")) {
+            tried = true
+            if (name.isNotBlank() && !badPhone) {
+                App.prefs.business = business.trim(); App.prefs.phone = Phone.normalize(phone)!!
+                App.prefs.ownerName = name.trim()
+            }
         }
     }) {
         Choices(listOf(false, true), App.prefs.hindi, { if (it) "हिन्दी" else "English" }) { App.prefs.hindi = it }
-        Text(t("Your lending book, on your phone only", "आपका उधार खाता, सिर्फ़ आपके फ़ोन में"), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
-        Hint(t("No account, no ads. Nothing leaves this phone unless you share it.", "न अकाउंट, न विज्ञापन। आपके शेयर किए बिना कुछ भी फ़ोन से बाहर नहीं जाता।"), Modifier.padding(top = 8.dp, bottom = 12.dp))
-        Field(t("Your name", "आपका नाम"), name, { name = it })
+        if (known) Text(t("Add your mobile number", "अपना मोबाइल नंबर डालें"), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
+        else Text(t("Your lending book, on your phone only", "आपका उधार खाता, सिर्फ़ आपके फ़ोन में"), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
+        if (known) Hint(t("It goes in every reminder and payment message, so customers know who to call. Your records are all here.", "यह हर मैसेज में जाएगा, ताकि ग्राहक आपको फ़ोन कर सके। आपका सारा रिकॉर्ड यहीं है।"), Modifier.padding(top = 8.dp, bottom = 12.dp))
+        else Hint(t("No account, no ads. Nothing leaves this phone unless you share it.", "न अकाउंट, न विज्ञापन। आपके शेयर किए बिना कुछ भी फ़ोन से बाहर नहीं जाता।"), Modifier.padding(top = 8.dp, bottom = 12.dp))
+        Field(t("Your name", "आपका नाम"), name, { name = it }, error = if (tried && name.isBlank()) t("Enter the name", "नाम डालें") else null)
         Field(t("Business name (optional)", "व्यापार का नाम (ज़रूरी नहीं)"), business, { business = it }, hint = t("Shown on receipts and reminders", "रसीद और याद दिलाने वाले मैसेज पर दिखेगा"))
-        Field(t("Your mobile (optional)", "आपका मोबाइल (ज़रूरी नहीं)"), phone, { phone = it }, keyboard = KeyboardType.Phone, error = if (badPhone) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null)
-        Hint(t("Moving from another phone? Start the book, then use Settings, Backup, Restore.", "दूसरे फ़ोन से आ रहे हैं? खाता शुरू करें, फिर सेटिंग, बैकअप, रीस्टोर चुनें।"), Modifier.padding(top = 16.dp))
+        Field(t("Your mobile", "आपका मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, hint = t("Added to messages you send", "आपके भेजे मैसेज में जुड़ेगा"), error = if (badPhone && (tried || phone.length >= 10)) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null)
+        if (!known) Hint(t("Moving from another phone? Start the book, then use Settings, Backup, Restore.", "दूसरे फ़ोन से आ रहे हैं? खाता शुरू करें, फिर सेटिंग, बैकअप, रीस्टोर चुनें।"), Modifier.padding(top = 16.dp))
     }
 }
 

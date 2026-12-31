@@ -19,6 +19,7 @@ data class Customer(
     val aadhaarLast4: String = "",
     val photoId: String = "",
     val createdAt: Long = 0,
+    val father: String = "",
 )
 
 data class Loan(

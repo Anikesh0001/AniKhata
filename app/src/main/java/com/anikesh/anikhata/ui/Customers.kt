@@ -38,11 +38,11 @@ import java.io.File
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-private fun Customer.matches(q: String): Boolean {
+internal fun Customer.matches(q: String): Boolean {
     val s = q.trim()
     if (s.isEmpty()) return true
     val digits = Aadhaar.digits(s)
-    return name.contains(s, true) || area.contains(s, true) || code.contains(s, true) || (digits.length >= 3 && (phone.contains(digits) || (digits.length == 4 && aadhaarLast4 == digits)))
+    return name.contains(s, true) || father.contains(s, true) || area.contains(s, true) || code.contains(s, true) || (digits.length >= 3 && (phone.contains(digits) || (digits.length == 4 && aadhaarLast4 == digits)))
 }
 
 @Composable
@@ -64,15 +64,18 @@ private fun CustomerRows(b: Book, q: String, onQ: (String) -> Unit, empty: Strin
     if (b.customers.isNotEmpty()) Field(t("Search name, mobile or area", "नाम, मोबाइल या इलाका खोजें"), q, onQ, Modifier.padding(horizontal = 16.dp), trailing = { Icon(Icons.Filled.Search, null) })
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
         if (shown.isEmpty()) item { Hint(if (b.customers.isEmpty()) empty else t("Nobody matches this search.", "इस खोज से कोई नहीं मिला।"), Modifier.padding(top = 20.dp)) }
-        items(shown, { it.id }) { c ->
-            val loans = b.loansByCustomer[c.id].orEmpty()
-            val late = loans.maxOfOrNull { b.state(it).daysLate } ?: 0
-            val owes = b.owes(c.id)
-            Line(c.name, listOf(c.area, c.phone).filter { it.isNotBlank() }.joinToString(" · "), if (loans.isEmpty()) "" else owes.shown(),
-                when { late > 0 -> lateText(late); loans.isNotEmpty() && owes == 0L -> t("Settled", "चुकता"); else -> "" }, if (late > 0) LocalInks.current.late else androidx.compose.ui.graphics.Color.Unspecified,
-                lead = { Avatar(c.name, c.photoId) }) { onClick(c) }
-        }
+        items(shown, { it.id }) { c -> CustomerLine(b, c) { onClick(c) } }
     }
+}
+
+@Composable
+fun CustomerLine(b: Book, c: Customer, onClick: () -> Unit) {
+    val loans = b.loansByCustomer[c.id].orEmpty()
+    val late = loans.maxOfOrNull { b.state(it).daysLate } ?: 0
+    val owes = b.owes(c.id)
+    Line(c.name, listOf(c.area, c.phone).filter { it.isNotBlank() }.joinToString(" · "), if (loans.isEmpty()) "" else owes.shown(),
+        when { late > 0 -> lateText(late); loans.isNotEmpty() && owes == 0L -> t("Settled", "चुकता"); else -> "" }, if (late > 0) LocalInks.current.late else androidx.compose.ui.graphics.Color.Unspecified,
+        lead = { Avatar(c.name, c.photoId) }, onClick = onClick)
 }
 
 @Composable
@@ -105,7 +108,11 @@ fun CustomerScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
         if (data == null || c == null) return@Page
         val b = data.second
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(c.name, c.photoId, 64.dp); Spacer(Modifier.width(16.dp))
+            // Opens the photo full size, or the form to add one.
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = t("Customer photo", "ग्राहक की फ़ोटो")) {
+                if (c.photoId.isEmpty()) go("customer-edit/$id") else Share.open(context, App.repo.file(c.photoId), c.name + ".jpg", "image/*")
+            }) { Avatar(c.name, c.photoId, 64.dp) }
+            Spacer(Modifier.width(16.dp))
             Figure(t("Balance to pay", "बाकी रकम"), b.owes(id).shown(), Modifier.weight(1f))
         }
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,7 +122,9 @@ fun CustomerScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
         if (c.phone.isNotEmpty()) {
             val due = loans.sumOf { b.state(it).dueNow }
             val late = loans.maxOfOrNull { b.state(it).daysLate } ?: 0
-            MessageButtons(c.phone, { if (due > 0) Messages.reminder(c, due, b.today.minusDays(late.toLong())) else "" }, Modifier.padding(top = 8.dp)) { if (due > 0) App.repo.markReminded(loans.filter { b.state(it).dueNow > 0 }.map { it.id }) }
+            if (due > 0) { Section(t("Send reminder", "याद दिलाएं") + " · " + due.shown()); MessageLanguage() }
+            val instalment = loans.any { it.hasInstalments && b.state(it).dueNow > 0 }
+            MessageButtons(c.phone, { if (due > 0) Messages.reminder(c, due, late, instalment) else "" }, Modifier.padding(top = 8.dp)) { if (due > 0) App.repo.markReminded(loans.filter { b.state(it).dueNow > 0 }.map { it.id }) }
         }
         Section(t("Loans", "लोन"))
         if (loans.isEmpty()) Hint(t("No loans yet.", "अभी कोई लोन नहीं।"))
@@ -123,6 +132,7 @@ fun CustomerScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
 
         Section(t("Details", "जानकारी"))
         Fact(t("Customer code", "ग्राहक कोड"), c.code)
+        if (c.father.isNotEmpty()) Fact(t("Father's name", "पिता का नाम"), c.father)
         if (c.phone.isNotEmpty()) Row(Modifier.clickable { Share.dial(context, c.phone) }) { Fact(t("Mobile", "मोबाइल"), c.phone, MaterialTheme.colorScheme.primary) }
         if (c.area.isNotEmpty()) Fact(t("Area", "इलाका"), c.area)
         if (c.address.isNotEmpty()) Fact(t("Address", "पता"), c.address)
@@ -158,6 +168,9 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
     val context = LocalContext.current
     var ready by rememberSaveable { mutableStateOf(id.isEmpty()) }
     var name by rememberSaveable { mutableStateOf("") }
+    var father by rememberSaveable { mutableStateOf("") }
+    var photo by rememberSaveable { mutableStateOf("") } // a new picture, waiting for Save
+    var noPhoto by rememberSaveable { mutableStateOf(false) }
     var phone by rememberSaveable { mutableStateOf("") }
     var area by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
@@ -167,7 +180,7 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
     var tried by rememberSaveable { mutableStateOf(false) }
     val old = load(id) { if (id.isEmpty()) null else App.repo.customer(id) }
     val others = load { App.repo.customers() }.orEmpty()
-    LaunchedEffect(old) { if (!ready && old != null) { name = old.name; phone = old.phone; area = old.area; address = old.address; notes = old.notes; ready = true } }
+    LaunchedEffect(old) { if (!ready && old != null) { name = old.name; father = old.father; phone = old.phone; area = old.area; address = old.address; notes = old.notes; ready = true } }
 
     // One contact, chosen in the phone's own picker, so no permission to read them all.
     val contact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -179,7 +192,8 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
             }.onFailure { Share.toast(context, t("Could not read that contact", "वह कॉन्टैक्ट नहीं खुला")) }
         }
     }
-    val badPhone = phone.isNotBlank() && Phone.normalize(phone) == null
+    val picker = rememberFacePicker { photo = it.path; noPhoto = false }
+    val badPhone = Phone.normalize(phone) == null
     val hasAadhaar = !old?.aadhaarLast4.isNullOrEmpty()
     // Required for every customer; one already saved is kept when the box is left empty.
     val badAadhaar = if (aadhaar.isEmpty()) !hasAadhaar else !Aadhaar.isValid(aadhaar)
@@ -188,13 +202,33 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
         BottomAction(t("Save customer", "ग्राहक सेव करें"), ready) {
             tried = true
             if (name.isNotBlank() && !badPhone && !badAadhaar) {
-                val c = (old ?: Customer("", "", "")).copy(name = name.trim(), phone = Phone.normalize(phone) ?: "", area = area.trim(), address = address.trim(), notes = notes.trim())
+                val c = (old ?: Customer("", "", "")).copy(name = name.trim(), father = father.trim(), phone = Phone.normalize(phone)!!, area = area.trim(), address = address.trim(), notes = notes.trim())
                 runCatching { App.repo.saveCustomer(c, aadhaar.ifEmpty { null }) }
-                    .onSuccess { done(it.id) }.onFailure { Share.toast(context, t("Could not save: ", "सेव नहीं हुआ: ") + it.message) }
+                    .onSuccess { saved ->
+                        // The customer is safe by now, so a bad picture only costs the picture.
+                        runCatching {
+                            if (photo.isNotEmpty()) File(photo).let { f -> App.repo.setCustomerPhoto(saved.id, t("Customer photo", "ग्राहक की फ़ोटो") + ".jpg", f); f.delete() }
+                            else if (noPhoto) App.repo.clearCustomerPhoto(saved.id)
+                        }.onFailure { Share.toast(context, t("Customer saved, but not the photo. Add it again.", "ग्राहक सेव हुआ, पर फ़ोटो नहीं। फिर से जोड़ें।")) }
+                        done(saved.id)
+                    }.onFailure { Share.toast(context, t("Could not save: ", "सेव नहीं हुआ: ") + it.message) }
             }
         }
     }) {
+        val shownPhoto = when { photo.isNotEmpty() -> File(photo); noPhoto || old?.photoId.isNullOrEmpty() -> null; else -> App.repo.file(old!!.photoId) }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(name.ifBlank { "?" }, "", 80.dp, shownPhoto); Spacer(Modifier.width(16.dp))
+            Column {
+                Text(t("Customer photo", "ग्राहक की फ़ोटो"), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(picker.camera, { Text(t("Camera", "कैमरा")) }, leadingIcon = { Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp)) })
+                    AssistChip(picker.gallery, { Text(t("Gallery", "गैलरी")) }, leadingIcon = { Icon(Icons.Filled.Image, null, Modifier.size(18.dp)) })
+                }
+                if (shownPhoto != null) TextButton({ photo = ""; noPhoto = true }, contentPadding = PaddingValues(0.dp)) { Text(t("Remove photo", "फ़ोटो हटाएं")) }
+            }
+        }
         Field(t("Name", "नाम"), name, { name = it }, error = if (tried && name.isBlank()) t("Enter the name", "नाम डालें") else null)
+        Field(t("Father's name", "पिता का नाम"), father, { father = it })
         Field(t("Mobile", "मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, error = if (badPhone && (tried || phone.length >= 10)) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null,
             hint = same?.let { t("${it.name} already has this number", "यह नंबर ${it.name} का भी है") },
             trailing = { IconButton({ runCatching { contact.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) } }) { Icon(Icons.Filled.Contacts, t("Choose from contacts", "कॉन्टैक्ट से चुनें")) } })

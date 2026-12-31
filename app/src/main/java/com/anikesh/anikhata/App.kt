@@ -14,7 +14,9 @@ class App : Application() {
         super.onCreate()
         init(this)
         // Shared statements and downloaded updates are only needed once.
-        listOf("exports", "updates", "camera").forEach { File(cacheDir, it).deleteRecursively() }
+        listOf("exports", "updates").forEach { File(cacheDir, it).deleteRecursively() }
+        // Android may stop the app while the camera is open, so a photo just taken has to outlive a restart.
+        File(cacheDir, "camera").listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }?.forEach { it.delete() }
     }
 
     companion object {
@@ -30,4 +32,14 @@ class App : Application() {
 }
 
 /** The text in the chosen language. Both sit side by side so neither is forgotten. */
-fun t(en: String, hi: String): String = if (App.prefs.hindi) hi else en
+fun t(en: String, hi: String): String = if (inHindi) hi else en
+
+private val forced = ThreadLocal<Boolean?>()
+val inHindi: Boolean get() = forced.get() ?: App.prefs.hindi
+
+/** Runs [block] in the customer's language, whatever language the app itself is in. */
+fun <T> inLanguage(hindi: Boolean, block: () -> T): T {
+    val before = forced.get()
+    forced.set(hindi)
+    try { return block() } finally { forced.set(before) }
+}

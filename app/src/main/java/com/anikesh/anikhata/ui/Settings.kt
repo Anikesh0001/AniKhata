@@ -61,19 +61,21 @@ fun ProfileForm(back: () -> Unit) {
     val p = App.prefs
     var name by rememberSaveable { mutableStateOf(p.ownerName) }
     var business by rememberSaveable { mutableStateOf(p.business) }
+    var role by rememberSaveable { mutableStateOf(p.role) }
     var phone by rememberSaveable { mutableStateOf(p.phone) }
     var upi by rememberSaveable { mutableStateOf(p.upi) }
     var footer by rememberSaveable { mutableStateOf(p.footer) }
-    val badPhone = phone.isNotBlank() && Phone.normalize(phone) == null
+    val badPhone = Phone.normalize(phone) == null
     val badUpi = upi.isNotBlank() && !upi.trim().matches(Regex("[\\w.-]{2,}@[A-Za-z][\\w.-]+"))
     Page(t("Profile", "प्रोफ़ाइल"), back, bottom = {
         BottomAction(t("Save profile", "प्रोफ़ाइल सेव करें"), name.isNotBlank() && !badPhone && !badUpi) {
-            p.ownerName = name.trim(); p.business = business.trim(); p.phone = Phone.normalize(phone) ?: ""; p.upi = upi.trim(); p.footer = footer.trim(); back()
+            p.ownerName = name.trim(); p.business = business.trim(); p.role = role.trim(); p.phone = Phone.normalize(phone)!!; p.upi = upi.trim(); p.footer = footer.trim(); back()
         }
     }) {
-        Field(t("Your name", "आपका नाम"), name, { name = it })
-        Field(t("Business name", "व्यापार का नाम"), business, { business = it }, hint = t("Shown on receipts instead of your name", "रसीद पर आपके नाम की जगह दिखेगा"))
-        Field(t("Mobile", "मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, error = if (badPhone) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null)
+        Field(t("Your name", "आपका नाम"), name, { name = it }, hint = t("Reminders say they are from this name", "याद दिलाने वाला मैसेज इसी नाम से जाएगा"))
+        Field(t("Your role", "आपका पद"), role, { role = it }, hint = t("Written after your name in messages: ", "मैसेज में नाम के बाद: ") + name.trim() + if (role.isBlank()) "" else " (${role.trim()})")
+        Field(t("Business name", "व्यापार का नाम"), business, { business = it }, hint = t("Printed on receipts, and above your name in messages", "रसीद पर, और मैसेज में आपके नाम के ऊपर"))
+        Field(t("Mobile", "मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, hint = t("Added to messages you send", "आपके भेजे मैसेज में जुड़ेगा"), error = if (badPhone) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null)
         Field(t("UPI ID", "UPI आईडी"), upi, { upi = it }, keyboard = KeyboardType.Email, error = if (badUpi) t("It should look like name@bank", "यह name@bank जैसा होना चाहिए") else null, hint = t("Added to reminders so people can pay you", "याद दिलाने वाले मैसेज में जुड़ेगा"))
         Field(t("Receipt footer", "रसीद का फ़ुटर"), footer, { footer = it }, lines = 2, hint = t("For example: Thank you for your payment", "जैसे: भुगतान के लिए धन्यवाद"))
     }
@@ -122,7 +124,15 @@ fun BackupScreen(back: () -> Unit) {
     var restorePass by remember { mutableStateOf("") }
     var from by remember { mutableStateOf<android.net.Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var tried by remember { mutableStateOf(false) }
     val backup = remember { Backup(context.applicationContext, App.repo, App.prefs) }
+    val folder = App.prefs.backupFolder
+    val folderName = remember(folder) { if (folder.isEmpty()) "" else runCatching { backup.folderName(android.net.Uri.parse(folder)) }.getOrDefault("") }
+    val passProblem = when {
+        pass.length < 8 -> t("Type a password of at least 8 characters", "कम से कम 8 अक्षर का पासवर्ड डालें")
+        pass != again -> t("Type the same password in both boxes", "दोनों जगह वही पासवर्ड डालें")
+        else -> null
+    }
     fun run(ok: String, work: () -> Unit) {
         busy = true
         App.scope.launch {
@@ -131,6 +141,7 @@ fun BackupScreen(back: () -> Unit) {
                     is Crypto.WrongPassword -> t("Wrong password, or the file is damaged. Nothing was changed.", "गलत पासवर्ड या फ़ाइल खराब है। कुछ नहीं बदला।")
                     is Crypto.NotABackup -> t("This is not an AniKhata backup.", "यह AniKhata का बैकअप नहीं है।")
                     is Backup.NewerVersion -> t("This backup is from a newer version. Update the app first.", "यह बैकअप नए वर्शन का है। पहले ऐप अपडेट करें।")
+                    is Backup.FolderGone -> t("That folder cannot be opened now. Choose the folder again.", "वह फ़ोल्डर अभी नहीं खुला। फ़ोल्डर फिर से चुनें।")
                     else -> t("It did not work: ", "नहीं हुआ: ") + it.message
                 })
             }
@@ -141,6 +152,15 @@ fun BackupScreen(back: () -> Unit) {
         val word = pass
         if (uri != null) run(t("Backup saved", "बैकअप सेव हो गया")) { context.contentResolver.openOutputStream(uri, "wt")!!.use { backup.write(it, word) } }
     }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runCatching {
+            val rights = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(uri, rights)
+            val old = App.prefs.backupFolder
+            App.prefs.backupFolder = uri.toString()
+            if (old.isNotEmpty() && old != uri.toString()) runCatching { context.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), rights) }
+        }.onFailure { Share.toast(context, t("This folder cannot be used. Choose another one.", "यह फ़ोल्डर काम नहीं करेगा। दूसरा चुनें।")) }
+    }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from = it; restorePass = "" }
     val keys = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password)
     val hide = if (visible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation()
@@ -148,12 +168,27 @@ fun BackupScreen(back: () -> Unit) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Section(t("Back up", "बैकअप लें"))
         Hint(t("One locked file with every record, photo and document. Save it to Google Drive or send it to another phone.", "एक लॉक फ़ाइल जिसमें सारा रिकॉर्ड, फ़ोटो और कागज़ होंगे। इसे Google Drive में रखें या दूसरे फ़ोन पर भेजें।"))
+        Text(t("1. Folder", "1. फ़ोल्डर"), Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleSmall)
+        Line(if (folderName.isEmpty()) t("Choose folder", "फ़ोल्डर चुनें") else folderName, if (folderName.isEmpty()) t("Where backups are saved on this phone or SD card", "फ़ोन या SD कार्ड में बैकअप कहां रखना है") else t("Tap to choose another folder", "दूसरा फ़ोल्डर चुनने के लिए दबाएं"),
+            lead = { Icon(Icons.Filled.Folder, null, tint = MaterialTheme.colorScheme.primary) }) { runCatching { pickFolder.launch(null) }.onFailure { Share.toast(context, t("No files app found", "फ़ाइल ऐप नहीं मिला")) } }
+        Hint(t("Android does not allow the Download folder itself. Open or make a folder, then tap \"Use this folder\".", "Android सीधे Download फ़ोल्डर नहीं चुनने देता। कोई फ़ोल्डर खोलें या नया बनाएं, फिर \"Use this folder\" दबाएं।"), Modifier.padding(top = 6.dp))
+        Text(t("2. Password", "2. पासवर्ड"), Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 10.dp), label = { Text(t("Backup password", "बैकअप पासवर्ड")) }, singleLine = true, visualTransformation = hide, keyboardOptions = keys, shape = MaterialTheme.shapes.medium,
             supportingText = { Text(t("At least 8 characters. Without it the file cannot be opened, not even by us.", "कम से कम 8 अक्षर। इसके बिना फ़ाइल कोई नहीं खोल सकता।")) },
             trailingIcon = { IconButton({ visible = !visible }) { Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, t("Show password", "पासवर्ड दिखाएं")) } })
         OutlinedTextField(again, { again = it }, Modifier.fillMaxWidth(), label = { Text(t("Same password again", "वही पासवर्ड फिर से")) }, singleLine = true, visualTransformation = hide, keyboardOptions = keys, shape = MaterialTheme.shapes.medium,
             isError = again.isNotEmpty() && again != pass, supportingText = { if (again.isNotEmpty() && again != pass) Text(t("The passwords do not match", "पासवर्ड अलग हैं")) })
-        Button({ create.launch("AniKhata-${LocalDate.now()}.akb") }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && pass.length >= 8 && pass == again, shape = MaterialTheme.shapes.medium) { Text(t("Save backup file", "बैकअप फ़ाइल सेव करें")) }
+        val fileName = "AniKhata-${LocalDate.now()}.akb"
+        val problem = passProblem ?: if (folder.isEmpty()) t("Choose a folder first", "पहले फ़ोल्डर चुनें") else null
+        if (tried && problem != null) Hint(problem, Modifier.padding(bottom = 6.dp), MaterialTheme.colorScheme.error)
+        Button({
+            tried = true
+            if (folder.isNotEmpty() && passProblem == null) {
+                val word = pass
+                run(t("Backup saved in ", "बैकअप यहां सेव हुआ: ") + folderName) { backup.writeToFolder(android.net.Uri.parse(folder), fileName, word) }
+            }
+        }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) { Text(t("Save backup", "बैकअप सेव करें")) }
+        OutlinedButton({ tried = true; if (passProblem == null) create.launch(fileName) }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) { Text(t("Save to Google Drive or elsewhere", "Google Drive या कहीं और सेव करें")) }
         Section(t("Restore", "रीस्टोर"))
         Hint(t("Replaces everything now in this app with the backup.", "इस ऐप का सारा डेटा हटकर बैकअप वाला आ जाएगा।"))
         OutlinedButton({ open.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) { Text(t("Choose backup file", "बैकअप फ़ाइल चुनें")) }

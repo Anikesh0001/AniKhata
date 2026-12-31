@@ -42,6 +42,7 @@ import java.time.temporal.ChronoUnit
 fun DayBook(go: (String) -> Unit, bar: @Composable () -> Unit) {
     var picked by rememberSaveable { mutableStateOf("") } // empty means today, whichever day that is
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
     val today = LocalDate.now()
     val day = if (picked.isEmpty()) today else LocalDate.parse(picked)
     val book = load(today) { App.repo.book(today) }
@@ -73,10 +74,22 @@ fun DayBook(go: (String) -> Unit, bar: @Composable () -> Unit) {
                 Figure(t("Given", "दिया"), given.sumOf { it.principal }.shown(), Modifier.weight(1f).padding(start = 20.dp, top = 16.dp, bottom = 16.dp, end = 12.dp))
             }
         }
+        Field(t("Search customer", "ग्राहक खोजें"), q, { q = it }, trailing = {
+            if (q.isEmpty()) Icon(Icons.Filled.Search, null) else IconButton({ q = "" }) { Icon(Icons.Filled.Close, t("Clear search", "खोज हटाएं")) }
+        })
+        if (q.isNotBlank()) {
+            val found = b.customers.filter { it.matches(q) }
+            if (found.isEmpty()) Hint(t("Nobody matches this search.", "इस खोज से कोई नहीं मिला।"), Modifier.padding(top = 12.dp))
+            found.take(30).forEach { c -> CustomerLine(b, c) { go("customer/${c.id}") } }
+            if (found.size > 30) Hint(t("${found.size - 30} more. Type a little more of the name.", "${found.size - 30} और हैं। नाम थोड़ा और लिखें।"), Modifier.padding(top = 12.dp))
+            return@Page
+        }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ go("pick-customer") }, Modifier.weight(1f).heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) { Text(t("Give loan", "लोन दें")) }
             BigIconButton(Icons.Filled.PersonAdd, t("New customer", "नया ग्राहक"), Modifier.weight(1f)) { go("customer-new") }
         }
+        val waiting = b.loans.filter { !it.closed && b.state(it).dueNow > 0 }.distinctBy { it.customerId }.size
+        BigIconButton(Icons.Filled.NotificationsActive, t("Reminders", "याद दिलाएं") + if (waiting > 0) " ($waiting)" else "", Modifier.fillMaxWidth().padding(top = 8.dp)) { go("reminders") }
 
         if (day == today) {
             val active = b.loans.filter { !it.closed }
@@ -90,7 +103,7 @@ fun DayBook(go: (String) -> Unit, bar: @Composable () -> Unit) {
                 Hint(t("Collected ${collected.shown()} of ${target.shown()} due today", "आज के ${target.shown()} में से ${collected.shown()} जमा"), Modifier.padding(top = 14.dp))
                 LinearProgressIndicator({ collected.toFloat() / target }, Modifier.fillMaxWidth().padding(top = 6.dp), color = LocalInks.current.received, drawStopIndicator = {})
             }
-            Section(t("Collect today", "आज लेना है") + if (due.isEmpty()) "" else " (${due.size})", if (due.isEmpty()) null else t("Send reminders", "याद दिलाएं")) { go("reminders") }
+            Section(t("Collect today", "आज लेना है") + if (due.isEmpty()) "" else " (${due.size})")
             if (due.isEmpty()) Hint(if (b.loans.isEmpty()) t("Nothing here yet. Give your first loan, or add an old one with its real date.", "अभी कुछ नहीं है। पहला लोन दें, या पुराना लोन उसकी असली तारीख के साथ जोड़ें।") else t("Nobody has a payment due today.", "आज किसी का भुगतान बाकी नहीं है।"))
             due.forEach { l ->
                 val s = b.state(l)
@@ -135,12 +148,12 @@ fun Reminders(go: (String) -> Unit, back: () -> Unit) {
         val people = b.loans.filter { !it.closed && b.state(it).dueNow > 0 }.groupBy { it.customerId }.toList()
             .sortedByDescending { (_, l) -> l.maxOf { b.state(it).daysLate } }
         Hint(t("The message opens ready to send. You press send.", "मैसेज तैयार खुलेगा। भेजना आपको है।"))
-        if (people.isEmpty()) Hint(t("Everyone is up to date.", "किसी का भुगतान बाकी नहीं है।"), Modifier.padding(top = 20.dp))
+        MessageLanguage(Modifier.padding(top = 4.dp))
+        if (people.isEmpty()) Hint(t("Everyone is up to date. People appear here when a payment is due today or late.", "किसी का भुगतान बाकी नहीं है। जिसका भुगतान आज का या देर से है, वह यहां दिखेगा।"), Modifier.padding(top = 20.dp))
         people.forEach { (id, loans) ->
             val c = b.customerById[id] ?: return@forEach
             val due = loans.sumOf { b.state(it).dueNow }
             val late = loans.maxOf { b.state(it).daysLate }
-            val since = if (late > 0) b.today.minusDays(late.toLong()) else null
             val sent = loans.maxOf { it.remindedAt }
             val sentToday = sent > 0 && java.time.Instant.ofEpochMilli(sent).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == b.today
             Panel {
@@ -153,7 +166,7 @@ fun Reminders(go: (String) -> Unit, back: () -> Unit) {
                     Text(due.shown(), style = MaterialTheme.typography.titleMedium)
                 }
                 if (c.phone.isEmpty()) Hint(t("No mobile number saved.", "मोबाइल नंबर नहीं है।"), Modifier.padding(top = 8.dp))
-                else MessageButtons(c.phone, { Messages.reminder(c, due, since) }, Modifier.padding(top = 12.dp)) { App.repo.markReminded(loans.map { it.id }) }
+                else MessageButtons(c.phone, { Messages.reminder(c, due, late, loans.any { it.hasInstalments }) }, Modifier.padding(top = 12.dp)) { App.repo.markReminded(loans.map { it.id }) }
                 if (sentToday) Hint(t("Reminded today", "आज याद दिलाया"), Modifier.padding(top = 6.dp), LocalInks.current.received)
             }
         }
@@ -165,6 +178,6 @@ fun MessageButtons(phone: String, text: () -> String, modifier: Modifier = Modif
     val context = LocalContext.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BigIconButton(Icons.AutoMirrored.Filled.Chat, "WhatsApp", Modifier.weight(1f)) { if (Share.whatsApp(context, phone, text())) onSent() }
-        BigIconButton(Icons.Filled.Sms, t("Message", "मैसेज"), Modifier.weight(1f)) { if (Share.sms(context, phone, text())) onSent() }
+        BigIconButton(Icons.Filled.Sms, "SMS", Modifier.weight(1f)) { if (Share.sms(context, phone, text())) onSent() }
     }
 }

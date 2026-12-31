@@ -49,7 +49,7 @@ abstract class ScreenHarness {
     protected fun type(label: String, text: String) { see(label); rule.onAllNodes(hasText(label) and hasSetTextAction()).onFirst().apply { runCatching { performScrollTo() } }.performTextReplacement(text); rule.waitForIdle() }
     protected fun start(fill: Boolean = true) {
         if (fill) Fixture.fill(repo)
-        rule.runOnUiThread { App.prefs.business = "Anikesh Finance"; App.prefs.upi = "anikesh@upi"; App.prefs.ownerName = "Anikesh" }
+        rule.runOnUiThread { App.prefs.business = "Anikesh Finance"; App.prefs.upi = "anikesh@upi"; App.prefs.phone = "9000000001"; App.prefs.ownerName = "Anikesh" }
         see("Still to receive")
     }
     protected fun sent(): Intent = shadowOf(rule.activity.application).nextStartedActivity ?: shadowOf(rule.activity).nextStartedActivity
@@ -61,8 +61,9 @@ abstract class ScreenHarness {
 class ScreensTest : ScreenHarness() {
     @Test fun firstRunToFirstPayment() {
         see("Start my book"); shot("01-welcome")
-        type("Your name", "Anikesh"); tap("Start my book")
-        tap("New customer"); type("Name", "Meena"); tap("Save customer"); see("Enter the 12 digit Aadhaar number"); assertEquals(0, repo.customers().size)
+        type("Your name", "Anikesh"); tap("Start my book"); see("Enter a 10 digit mobile number"); assertEquals("", App.prefs.ownerName)
+        type("Your mobile", "90000 00001"); tap("Start my book")
+        tap("New customer"); type("Name", "Meena"); tap("Save customer"); see("Enter the 12 digit Aadhaar number"); see("Enter a 10 digit mobile number"); assertEquals(0, repo.customers().size)
         type("Mobile", "12345"); type("Aadhaar number", "999941057059")
         tap("Save customer"); see("not a valid Aadhaar"); shot("02-customer-errors")
         assertEquals(0, repo.customers().size)
@@ -77,8 +78,8 @@ class ScreensTest : ScreenHarness() {
         see("Balance after this"); shot("04-receipt")
         val r = repo.receipts().single()
         assertEquals(50000L, r.amount); assertEquals(LocalDate.now(), r.date)
-        tap("WhatsApp"); sent().let { assertEquals("wa.me", it.data!!.host); assertTrue(it.data!!.getQueryParameter("text")!!.contains("₹500")) }
-        tap("Message"); sent().let { assertEquals("smsto:+919876543210", it.dataString); assertTrue(it.getStringExtra("sms_body")!!.contains("₹11,500")) }
+        tap("WhatsApp"); sent().let { assertEquals("wa.me", it.data!!.host); assertTrue(it.data!!.getQueryParameter("text")!!.contains("Rs 500 (Instalment, Cash)")) }
+        tap("SMS"); sent().let { assertEquals("smsto:+919876543210", it.dataString); assertTrue(it.getStringExtra("sms_body")!!.contains("Rs 11,500")) }
         icon("Edit"); type("Amount received", "600"); tap("Save ₹600"); see("₹600")
         assertEquals(60000L, repo.receipts().single().amount)
         tap("Cancel this receipt"); tap("Cancel receipt"); see("Cancelled receipt"); assertTrue(repo.receipts().single().voided)
@@ -110,8 +111,8 @@ class ScreensTest : ScreenHarness() {
     }
 
     @Test fun remindersAndExport() {
-        start(); tap("Send reminders"); see("You press send"); shot("14-reminders")
-        tap("Message"); val i = sent(); assertTrue(i.getStringExtra("sms_body")!!.contains("anikesh@upi")); see("Reminded today")
+        start(); tap("Reminders (2)"); see("You press send"); shot("14-reminders")
+        tap("SMS"); val i = sent(); assertTrue(i.getStringExtra("sms_body")!!.contains("anikesh@upi")); see("Reminded today")
         icon("Back"); tap("Settings"); see("Backup and restore"); shot("15-settings")
         tap("Export"); see("Every customer in one file"); shot("16-export")
         tap("Excel (CSV)"); tap("Share")

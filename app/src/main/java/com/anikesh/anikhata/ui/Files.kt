@@ -112,3 +112,30 @@ fun Files(ownerId: String, isCustomer: Boolean = true) {
     }
     deleting?.let { a -> Confirm(t("Delete this file?", "यह फ़ाइल हटाएं?"), a.name, t("Delete", "हटाएं"), { deleting = null }) { App.repo.deleteAttachment(a.id) } }
 }
+
+class FacePicker(val camera: () -> Unit, val gallery: () -> Unit)
+
+/** One picture for a customer, shrunk and turned upright, handed over as a temporary file. */
+@Composable
+fun rememberFacePicker(onPhoto: (File) -> Unit): FacePicker {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var shot by rememberSaveable { mutableStateOf("") }
+    val latest by rememberUpdatedState(onPhoto)
+    fun temp(kind: String) = File(File(context.cacheDir, "camera").apply { mkdirs() }, "$kind-${System.currentTimeMillis()}.jpg")
+    fun use(read: (File) -> File) = scope.launch {
+        runCatching { withContext(Dispatchers.IO) {
+            val raw = read(temp("raw"))
+            val bmp = decode(raw, 1000) ?: error("not a picture")
+            temp("face").also { f -> f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }; raw.delete() }
+        } }.onSuccess { latest(it) }.onFailure { Share.toast(context, t("Could not use that photo", "वह फ़ोटो नहीं खुली")) }
+    }
+    val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok && shot.isNotEmpty()) use { File(shot) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) use { f -> context.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; f }
+    }
+    return FacePicker({
+        val f = temp("shot"); shot = f.path
+        runCatching { take.launch(Share.uri(context, f)) }.onFailure { Share.toast(context, t("No camera app found", "कैमरा ऐप नहीं मिला")) }
+    }, { runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } })
+}

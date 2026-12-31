@@ -147,6 +147,65 @@ class DataTest {
         assertEquals("Old", r.customers().single().name); assertEquals(5000, r.loans().single().principal); assertEquals(Db.VERSION, r.db.version)
         r.saveReceipt(Receipt("", "", "l", "c", 100, ReceiptKind.PRINCIPAL, PayMode.OTHER, LocalDate.now()))
         assertEquals(PayMode.OTHER, r.receipts().single().mode)
+        assertEquals("", r.customers().single().father)
+        assertEquals("Hari", r.saveCustomer(r.customers().single().copy(father = "Hari"), null).let { r.customer("c")!!.father })
+    }
+
+    @Test fun updatingFromVersion2KeepsEveryRecord() {
+        // A database exactly as 1.1.0 made it.
+        val file = context.getDatabasePath("two.db").apply { parentFile!!.mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            (1..2).forEach { Db.MIGRATIONS.getValue(it).forEach(db::execSQL) }; db.version = 2
+            db.execSQL("INSERT INTO customers(id, code, name, phone, created_at) VALUES ('c', 'C-0001', 'Old', '9876543210', 1)")
+        }
+        val c = Repo(context, "two.db").customers().single()
+        assertEquals("Old", c.name); assertEquals("9876543210", c.phone); assertEquals("", c.father)
+    }
+
+    @Test fun reminderText() {
+        val c = Customer("", "", "Sunita Devi")
+        App.prefs.role = "Dealer"; App.prefs.upi = ""
+        assertEquals("""Namaste Sunita Devi,
+
+This is a reminder from Anikesh. Your instalment of Rs 13,400 is pending. It has been pending for 11 days.
+
+Please pay when you can. Thank you.
+
+Anikesh Finance
+Anikesh (Dealer)
+9000000001""", Messages.reminder(c, Fixture.rs(13400), 11, hindi = false))
+        assertTrue(Messages.reminder(c, 100, 1, hindi = false).contains("pending for 1 day."))
+        assertTrue(Messages.reminder(c, 100, 0, instalment = false, hindi = false).contains("Your payment of Rs 1 is due today."))
+        val hi = Messages.reminder(c, Fixture.rs(13400), 11, hindi = true)
+        assertTrue(hi, hi.contains("आपकी ₹13,400 की किस्त बाकी है। यह 11 दिन से बाकी है।"))
+        // The message language is separate from the app's, and does not leak into it.
+        assertEquals("English", t("English", "Hindi"))
+        App.prefs.role = ""; App.prefs.business = ""
+        assertTrue(Messages.reminder(c, 100, 1, hindi = false).endsWith("Thank you.\n\nAnikesh\n9000000001"))
+    }
+
+    @Test fun backupGoesIntoTheChosenFolder() {
+        Fixture.fill(repo)
+        val dir = File(context.cacheDir, "folder").apply { mkdirs() }
+        FolderProvider.dir = dir
+        val info = android.content.pm.ProviderInfo().apply {
+            authority = "test.folders"; exported = true; grantUriPermissions = true
+            readPermission = "android.permission.MANAGE_DOCUMENTS"; writePermission = "android.permission.MANAGE_DOCUMENTS"
+        }
+        org.robolectric.Robolectric.buildContentProvider(FolderProvider::class.java).create(info)
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri("test.folders", "root")
+        val b = Backup(context, repo, App.prefs)
+        assertEquals("Backups/AniKhata", b.folderName(android.provider.DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Backups/AniKhata")))
+        b.writeToFolder(tree, "AniKhata-test.akb", "correct horse")
+        val made = File(dir, "AniKhata-test.akb")
+        val other = Repo(context, "folder-copy.db")
+        Backup(context, other, App.prefs).restore(made.inputStream(), "correct horse")
+        assertEquals(repo.customers().size, other.customers().size)
+        // The folder was deleted since: a clear error, and the last backup date does not move.
+        val last = App.prefs.lastBackup
+        dir.deleteRecursively()
+        assertThrows(Backup.FolderGone::class.java) { b.writeToFolder(tree, "x.akb", "correct horse") }
+        assertEquals(last, App.prefs.lastBackup)
     }
 
     @Test fun pin() {
@@ -188,4 +247,22 @@ class DataTest {
         assertEquals(book.receipts.size + 1, everything[2].trim().lines().size)
         assertTrue(Messages.receipt(c, loans[0], receipts[0], 0).contains("Anikesh Finance"))
     }
+}
+
+/** Stands in for the phone's storage app: one folder, real files. */
+class FolderProvider : android.provider.DocumentsProvider() {
+    companion object { lateinit var dir: File }
+    private fun file(id: String) = if (id == "root") dir else File(dir, id)
+    override fun onCreate() = true
+    override fun queryRoots(p: Array<out String>?) = android.database.MatrixCursor(arrayOf("root_id"))
+    override fun queryDocument(id: String, p: Array<out String>?) = android.database.MatrixCursor(arrayOf("_display_name")).apply { addRow(arrayOf(if (id == "root") "My backups" else id)) }
+    override fun queryChildDocuments(id: String, p: Array<out String>?, s: String?) = android.database.MatrixCursor(arrayOf("_display_name"))
+    override fun isChildDocument(parent: String, id: String) = true
+    override fun createDocument(parent: String, mime: String, name: String): String {
+        if (!file(parent).isDirectory) throw java.io.FileNotFoundException(parent)
+        File(dir, name).createNewFile(); return name
+    }
+    override fun deleteDocument(id: String) { file(id).delete() }
+    override fun openDocument(id: String, mode: String, s: android.os.CancellationSignal?): android.os.ParcelFileDescriptor =
+        android.os.ParcelFileDescriptor.open(file(id), android.os.ParcelFileDescriptor.parseMode(mode))
 }

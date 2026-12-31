@@ -171,7 +171,7 @@ object Documents {
         val s = Ledger.statement(loans, receipts, from, to)
         Sheet(pages).apply {
             letterhead(t("Statement", "स्टेटमेंट"), listOf(period(from, to)))
-            heading(c.name, listOf(c.code, c.phone, c.area, if (aadhaar && c.aadhaarLast4.isNotEmpty()) "Aadhaar ${Aadhaar.masked(c.aadhaarLast4)}" else "")
+            heading(c.name, listOf(if (c.father.isBlank()) "" else t("Father: ", "पिता: ") + c.father, c.code, c.phone, c.area, if (aadhaar && c.aadhaarLast4.isNotEmpty()) "Aadhaar ${Aadhaar.masked(c.aadhaarLast4)}" else "")
                 .filter { it.isNotBlank() }.joinToString("  ·  "))
             totals(listOf(t("Given / charged", "दिया / लगा") to s.debit.rs(), t("Received", "जमा") to (s.entries.filter { it.type == EntryType.RECEIVED }.sumOf { it.credit }).rs(),
                 t("Balance to pay", "बाकी रकम") to s.closing.rs()))
@@ -242,8 +242,8 @@ object CsvFiles {
 
     private fun num(p: Long) = Money.plain(p).toBigDecimal()
 
-    fun customers(book: Book) = Csv.BOM + Csv.row("Code", "Name", "Mobile", "Area", "Address", "Aadhaar", "Notes", "Balance") +
-        book.customers.joinToString("") { Csv.row(it.code, it.name, it.phone, it.area, it.address, Aadhaar.masked(it.aadhaarLast4), it.notes, num(book.owes(it.id))) }
+    fun customers(book: Book) = Csv.BOM + Csv.row("Code", "Name", "Father's name", "Mobile", "Area", "Address", "Aadhaar", "Notes", "Balance") +
+        book.customers.joinToString("") { Csv.row(it.code, it.name, it.father, it.phone, it.area, it.address, Aadhaar.masked(it.aadhaarLast4), it.notes, num(book.owes(it.id))) }
 
     fun loans(book: Book) = Csv.BOM + Csv.row("Code", "Customer", "Type", "Amount given", "Date", "Instalments", "Instalment", "Total to pay", "Interest % per month", "Return by", "Fee", "Penalty", "Paid", "Balance", "Overdue", "Penalty due", "Closed on", "Discount", "Notes") +
         book.loans.joinToString("") { l ->

@@ -233,6 +233,15 @@ fun BigIconButton(icon: ImageVector, label: String, modifier: Modifier = Modifie
     }
 }
 
+/** Language of the texts sent to customers, remembered for the next one. */
+@Composable
+fun MessageLanguage(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Hint(t("Message language", "मैसेज की भाषा"), Modifier.weight(1f))
+        Choices(listOf(false, true), App.prefs.messageHindi, { if (it) "हिन्दी" else "English" }) { App.prefs.messageLang = if (it) "hi" else "en" }
+    }
+}
+
 /** Decodes at about the size it is shown, so a folder of photos stays light. */
 @Composable
 fun rememberPicture(file: File, target: Int): ImageBitmap? = produceState<ImageBitmap?>(null, file.path) {
@@ -250,8 +259,8 @@ fun decode(file: File, target: Int): android.graphics.Bitmap? = runCatching {
 }.getOrNull()
 
 @Composable
-fun Avatar(name: String, photoId: String, size: Dp = 40.dp) {
-    val pic = if (photoId.isEmpty()) null else rememberPicture(App.repo.file(photoId), 200)
+fun Avatar(name: String, photoId: String, size: Dp = 40.dp, file: File? = if (photoId.isEmpty()) null else App.repo.file(photoId)) {
+    val pic = file?.let { rememberPicture(it, 200) }
     Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
         if (pic != null) Image(pic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(name.trim().take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.titleMedium)

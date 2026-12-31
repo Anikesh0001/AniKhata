@@ -2,6 +2,8 @@ package com.anikesh.anikhata.export
 
 import com.anikesh.anikhata.App
 import com.anikesh.anikhata.core.*
+import com.anikesh.anikhata.inHindi
+import com.anikesh.anikhata.inLanguage
 import com.anikesh.anikhata.t
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -9,7 +11,7 @@ import java.util.Locale
 
 private val EN = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 private val HI = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("hi-IN-u-nu-latn"))
-fun LocalDate.show(): String = format(if (App.prefs.hindi) HI else EN)
+fun LocalDate.show(): String = format(if (inHindi) HI else EN)
 fun Long.rs(): String = Money.format(this)
 
 val LoanType.label get() = when (this) {
@@ -39,29 +41,46 @@ val Entry.label get() = when (type) {
         ?: t("Received", "जमा")
 }
 
+/** Texts to customers, in the language chosen for messages. */
 object Messages {
-    fun receipt(c: Customer, loan: Loan, r: Receipt, balance: Long): String = buildString {
-        append(App.prefs.displayName.ifBlank { "AniKhata" }).append("\n")
-        append(t("Receipt", "रसीद")).append(" ${r.code}")
-        if (r.voided) append(" (${t("CANCELLED", "रद्द")})")
-        append("\n\n${c.name}\n")
-        append(t("Received", "जमा")).append(": ${r.amount.rs()} (${r.kind.label}, ${r.mode.label})\n")
-        append(t("Date", "तारीख")).append(": ${r.date.show()}\n")
-        append(t("Loan", "लोन")).append(": ${loan.code}\n")
-        append(t("Balance after this", "इसके बाद बाकी")).append(": ${balance.rs()}")
-        if (App.prefs.footer.isNotBlank()) append("\n\n${App.prefs.footer}")
+    /** English texts say Rs: the rupee sign alone would make an SMS cost more than twice as much. */
+    private fun Long.text() = if (inHindi) rs() else rs().replace("₹", "Rs ")
+
+    private fun signature(): String {
+        val p = App.prefs
+        val name = p.ownerName + if (p.role.isBlank()) "" else " (${p.role})"
+        return listOf(p.business.takeIf { it != p.ownerName }.orEmpty(), name, p.phone).filter { it.isNotBlank() }.joinToString("\n")
     }
 
-    fun reminder(c: Customer, due: Long, since: LocalDate?): String = buildString {
-        val from = App.prefs.displayName
-        append(t("Namaste ${c.name},", "नमस्ते ${c.name},")).append("\n")
-        append(
-            if (since != null && since < LocalDate.now()) t("${due.rs()} is pending since ${since.show()}.", "${since.show()} से ${due.rs()} बाकी है।")
-            else t("${due.rs()} is due today.", "आज ${due.rs()} देना है।"),
-        )
-        append("\n").append(t("Please pay when you can.", "कृपया समय पर जमा करें।"))
-        if (App.prefs.upi.isNotBlank()) append("\nUPI: ${App.prefs.upi}")
-        if (from.isNotBlank()) append("\n- $from")
-        if (App.prefs.phone.isNotBlank()) append(" (${App.prefs.phone})")
+    fun receipt(c: Customer, loan: Loan, r: Receipt, balance: Long, hindi: Boolean = App.prefs.messageHindi): String = inLanguage(hindi) {
+        buildString {
+            append(t("Namaste ${c.name},", "नमस्ते ${c.name} जी,")).append("\n\n")
+            append(if (r.voided) t("This receipt has been cancelled.", "यह रसीद रद्द कर दी गई है।") else t("We have received your payment.", "आपका भुगतान मिल गया है।")).append("\n\n")
+            append(t("Receipt", "रसीद")).append(": ${r.code}\n")
+            append(t("Loan", "लोन")).append(": ${loan.code}\n")
+            append(t("Amount", "रकम")).append(": ${r.amount.text()} (${r.kind.label}, ${r.mode.label})\n")
+            append(t("Date", "तारीख")).append(": ${r.date.show()}\n")
+            if (!r.voided) append(t("Balance after this", "इसके बाद बाकी")).append(": ${balance.text()}\n")
+            append("\n").append(App.prefs.footer.ifBlank { t("Thank you.", "धन्यवाद।") })
+            append("\n\n").append(signature())
+        }
+    }
+
+    /** [instalment] is false when the customer only has flexible loans, which have no instalments. */
+    fun reminder(c: Customer, due: Long, daysLate: Int, instalment: Boolean = true, hindi: Boolean = App.prefs.messageHindi): String = inLanguage(hindi) {
+        val from = App.prefs.ownerName
+        val en = if (instalment) "instalment" else "payment"
+        val hi = if (instalment) "किस्त" else "रकम"
+        buildString {
+            append(t("Namaste ${c.name},", "नमस्ते ${c.name} जी,")).append("\n\n")
+            append(t("This is a reminder from $from. ", "यह $from की ओर से एक सूचना है। "))
+            append(
+                if (daysLate > 0) t("Your $en of ${due.text()} is pending. It has been pending for $daysLate ${if (daysLate == 1) "day" else "days"}.", "आपकी ${due.text()} की $hi बाकी है। यह $daysLate दिन से बाकी है।")
+                else t("Your $en of ${due.text()} is due today.", "आपकी ${due.text()} की $hi आज देनी है।"),
+            )
+            append("\n\n").append(t("Please pay when you can. Thank you.", "कृपया जल्द भुगतान करें। धन्यवाद।"))
+            if (App.prefs.upi.isNotBlank()) append("\n\nUPI: ${App.prefs.upi}")
+            append("\n\n").append(signature())
+        }
     }
 }
