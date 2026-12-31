@@ -55,8 +55,7 @@ object Messages {
 
     private fun signature(): String {
         val p = App.prefs
-        val name = p.ownerName + if (p.role.isBlank()) "" else " (${p.role})"
-        return listOf(p.business.takeIf { it != p.ownerName }.orEmpty(), name, p.phone).filter { it.isNotBlank() }.joinToString("\n")
+        return listOf(p.business.takeIf { it != p.ownerName }.orEmpty(), p.ownerName, p.phone).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     fun receipt(c: Customer, loan: Loan, r: Receipt, balance: Long, covers: List<Due> = emptyList(), hindi: Boolean = App.prefs.messageHindi): String = inLanguage(hindi) {

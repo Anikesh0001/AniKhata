@@ -61,7 +61,6 @@ fun ProfileForm(back: () -> Unit) {
     val p = App.prefs
     var name by rememberSaveable { mutableStateOf(p.ownerName) }
     var business by rememberSaveable { mutableStateOf(p.business) }
-    var role by rememberSaveable { mutableStateOf(p.role) }
     var phone by rememberSaveable { mutableStateOf(p.phone) }
     var upi by rememberSaveable { mutableStateOf(p.upi) }
     var footer by rememberSaveable { mutableStateOf(p.footer) }
@@ -69,11 +68,10 @@ fun ProfileForm(back: () -> Unit) {
     val badUpi = upi.isNotBlank() && !upi.trim().matches(Regex("[\\w.-]{2,}@[A-Za-z][\\w.-]+"))
     Page(t("Profile", "प्रोफ़ाइल"), back, bottom = {
         BottomAction(t("Save profile", "प्रोफ़ाइल सेव करें"), name.isNotBlank() && !badPhone && !badUpi) {
-            p.ownerName = name.trim(); p.business = business.trim(); p.role = role.trim(); p.phone = Phone.normalize(phone)!!; p.upi = upi.trim(); p.footer = footer.trim(); back()
+            p.ownerName = name.trim(); p.business = business.trim(); p.phone = Phone.normalize(phone)!!; p.upi = upi.trim(); p.footer = footer.trim(); back()
         }
     }) {
         Field(t("Your name", "आपका नाम"), name, { name = it }, hint = t("Reminders say they are from this name", "याद दिलाने वाला मैसेज इसी नाम से जाएगा"))
-        Field(t("Your role", "आपका पद"), role, { role = it }, hint = t("Written after your name in messages: ", "मैसेज में नाम के बाद: ") + name.trim() + if (role.isBlank()) "" else " (${role.trim()})")
         Field(t("Business name", "व्यापार का नाम"), business, { business = it }, hint = t("Printed on receipts, and above your name in messages", "रसीद पर, और मैसेज में आपके नाम के ऊपर"))
         Field(t("Mobile", "मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, hint = t("Added to messages you send", "आपके भेजे मैसेज में जुड़ेगा"), error = if (badPhone) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null)
         Field(t("UPI ID", "UPI आईडी"), upi, { upi = it }, keyboard = KeyboardType.Email, error = if (badUpi) t("It should look like name@bank", "यह name@bank जैसा होना चाहिए") else null, hint = t("Added to reminders so people can pay you", "याद दिलाने वाले मैसेज में जुड़ेगा"))

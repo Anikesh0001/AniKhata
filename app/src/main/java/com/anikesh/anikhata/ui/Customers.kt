@@ -132,7 +132,7 @@ fun CustomerScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
 
         Section(t("Details", "जानकारी"))
         Fact(t("Customer code", "ग्राहक कोड"), c.code)
-        if (c.father.isNotEmpty()) Fact(t("Father's name", "पिता का नाम"), c.father)
+        if (c.father.isNotEmpty()) Fact(t("Father's or husband's name", "पिता या पति का नाम"), c.father)
         if (c.phone.isNotEmpty()) Row(Modifier.clickable { Share.dial(context, c.phone) }) { Fact(t("Mobile", "मोबाइल"), c.phone, MaterialTheme.colorScheme.primary) }
         if (c.area.isNotEmpty()) Fact(t("Area", "इलाका"), c.area)
         if (c.address.isNotEmpty()) Fact(t("Address", "पता"), c.address)
@@ -195,8 +195,8 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
     val picker = rememberFacePicker { photo = it.path; noPhoto = false }
     val badPhone = Phone.normalize(phone) == null
     val hasAadhaar = !old?.aadhaarLast4.isNullOrEmpty()
-    // Required for every customer; one already saved is kept when the box is left empty.
-    val badAadhaar = if (aadhaar.isEmpty()) !hasAadhaar else !Aadhaar.isValid(aadhaar)
+    // Optional; one already saved is kept when the box is left empty.
+    val badAadhaar = aadhaar.isNotEmpty() && !Aadhaar.isValid(aadhaar)
     val same = Phone.normalize(phone)?.let { p -> others.firstOrNull { it.phone == p && it.id != id } }
     Page(if (id.isEmpty()) t("New customer", "नया ग्राहक") else t("Edit customer", "ग्राहक बदलें"), back, bottom = {
         BottomAction(t("Save customer", "ग्राहक सेव करें"), ready) {
@@ -228,12 +228,12 @@ fun CustomerForm(id: String, back: () -> Unit, done: (String) -> Unit) {
             }
         }
         Field(t("Name", "नाम"), name, { name = it }, error = if (tried && name.isBlank()) t("Enter the name", "नाम डालें") else null)
-        Field(t("Father's name", "पिता का नाम"), father, { father = it })
+        Field(t("Father's or husband's name", "पिता या पति का नाम"), father, { father = it })
         Field(t("Mobile", "मोबाइल"), phone, { phone = it }, keyboard = KeyboardType.Phone, error = if (badPhone && (tried || phone.length >= 10)) t("Enter a 10 digit mobile number", "10 अंकों का मोबाइल नंबर डालें") else null,
             hint = same?.let { t("${it.name} already has this number", "यह नंबर ${it.name} का भी है") },
             trailing = { IconButton({ runCatching { contact.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) } }) { Icon(Icons.Filled.Contacts, t("Choose from contacts", "कॉन्टैक्ट से चुनें")) } })
-        Field(t("Aadhaar number", "आधार नंबर"), aadhaar, { v -> aadhaar = Aadhaar.digits(v).take(12) }, keyboard = KeyboardType.Number,
-            error = if (badAadhaar && aadhaar.isEmpty() && tried) t("Enter the 12 digit Aadhaar number", "12 अंकों का आधार नंबर डालें") else if (badAadhaar && aadhaar.isNotEmpty() && (tried || aadhaar.length == 12)) t("This is not a valid Aadhaar number. Check the digits.", "यह सही आधार नंबर नहीं है। अंक जांचें।") else null,
+        Field(t("Aadhaar number (optional)", "आधार नंबर (ज़रूरी नहीं)"), aadhaar, { v -> aadhaar = Aadhaar.digits(v).take(12) }, keyboard = KeyboardType.Number,
+            error = if (badAadhaar && (tried || aadhaar.length == 12)) t("This is not a valid Aadhaar number. Check the digits.", "यह सही आधार नंबर नहीं है। अंक जांचें।") else null,
             hint = when {
                 aadhaar.isNotEmpty() -> Aadhaar.format(aadhaar)
                 hasAadhaar -> t("Saved: ${Aadhaar.masked(old!!.aadhaarLast4)}. Leave empty to keep it.", "सेव है: ${Aadhaar.masked(old.aadhaarLast4)}। वही रखना है तो खाली छोड़ें।")

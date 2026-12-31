@@ -53,6 +53,7 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
     var dueDate by rememberSaveable { mutableStateOf("") }
     var fee by rememberSaveable { mutableStateOf("") }
     var penalty by rememberSaveable { mutableStateOf("") }
+    var fromStart by rememberSaveable { mutableStateOf(true) }
     var skip by rememberSaveable { mutableStateOf(false) }
     var notes by rememberSaveable { mutableStateOf("") }
     var more by rememberSaveable { mutableStateOf(false) }
@@ -66,7 +67,7 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
         if (!ready && old != null) {
             type = old.type; principal = amt(old.principal); start = old.start.toString(); count = if (old.count == 0) "" else "${old.count}"
             instalment = amt(old.instalment); total = amt(old.total); rate = if (old.rate == 0.0) "" else "${old.rate}".removeSuffix(".0"); dueDate = old.dueDate?.toString() ?: ""
-            fee = amt(old.fee); penalty = amt(old.penalty); skip = old.skipSundays; notes = old.notes; more = old.fee > 0 || old.penalty > 0 || old.notes.isNotEmpty(); ready = true
+            fee = amt(old.fee); penalty = amt(old.penalty); skip = old.skipSundays; fromStart = old.fromStart; notes = old.notes; more = old.fee > 0 || old.penalty > 0 || old.notes.isNotEmpty(); ready = true
         }
     }
 
@@ -97,14 +98,14 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
                 val base = old ?: Loan("", "", customerId, type, p, startDate)
                 App.repo.saveLoan(base.copy(type = type, principal = p, start = startDate, count = terms?.count ?: 0, instalment = terms?.instalment ?: 0, total = terms?.total ?: 0,
                     rate = if (inst) 0.0 else r, dueDate = if (inst || dueDate.isEmpty()) null else LocalDate.parse(dueDate), fee = Money.parse(fee) ?: 0, penalty = Money.parse(penalty) ?: 0,
-                    skipSundays = inst && skip, notes = notes.trim()))
+                    skipSundays = inst && skip, fromStart = inst && fromStart, notes = notes.trim()))
             }.onSuccess { done(it.id) }.onFailure { Share.toast(context, t("Could not save: ", "सेव नहीं हुआ: ") + it.message) }
         }
     }) {
         Hint(customer?.name ?: "")
         // Payments already taken only make sense for the kind of loan they were taken on.
         val types = if (receipts.isEmpty() || old == null) LoanType.entries else LoanType.entries.filter { (it != LoanType.INTEREST_ONLY) == old.hasInstalments }
-        Choices(types, type, { it.label }) { type = it }
+        Choices(types, type, { it.label }) { if (it != type) fromStart = it == LoanType.DAILY; type = it }
         if (!inst) Hint(t("No instalments. The money comes back whenever they can pay. Set interest to 0 for an interest-free loan.", "कोई किस्त नहीं। जब हो सके तब लौटाएं। बिना ब्याज के लोन के लिए ब्याज 0 रखें।"), Modifier.padding(top = 6.dp))
         AmountField(t("Amount given", "दी गई रकम"), principal, { principal = it })
         DateField(t("Date given", "देने की तारीख"), start, { start = it }, hint = t("Old loan? Choose the real date.", "पुराना लोन है? असली तारीख चुनें।"))
@@ -115,6 +116,10 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
                 AmountField(t("Total to pay", "कुल देना है"), total, { total = it }, Modifier.weight(1f))
             }
             Hint(t("Fill either one. The other is worked out.", "कोई एक भरें। दूसरा अपने आप निकलेगा।"), Modifier.padding(top = 4.dp))
+            Hint(t("First instalment", "पहली किस्त"), Modifier.padding(top = 14.dp))
+            Choices(listOf(true, false), fromStart, {
+                if (it) t("Same day as the loan", "लोन वाले दिन ही") else when (type) { LoanType.DAILY -> t("Next day", "अगले दिन"); LoanType.WEEKLY -> t("After a week", "एक हफ़्ते बाद"); else -> t("After a month", "एक महीने बाद") }
+            }) { fromStart = it }
             Toggle(t("Skip Sundays", "रविवार छोड़ें"), t("Nothing falls due on a Sunday", "रविवार को कुछ देना नहीं होगा"), skip) { skip = it }
         } else {
             Field(t("Interest per month (%)", "महीने का ब्याज (%)"), rate, { v -> rate = v.filter { it.isDigit() || it == '.' }.take(6) }, keyboard = KeyboardType.Decimal, hint = if (p > 0 && r > 0) t("${Money.percentOf(p, r).rs()} each month", "हर महीने ${Money.percentOf(p, r).rs()}") else null)
@@ -128,7 +133,7 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
         }
         if (problem == null) Panel {
             if (terms != null) {
-                val preview = Loan("", "", "", type, p, startDate, terms.count, terms.instalment, terms.total, skipSundays = skip)
+                val preview = Loan("", "", "", type, p, startDate, terms.count, terms.instalment, terms.total, skipSundays = skip, fromStart = fromStart)
                 val s = LoanEngine.schedule(preview)
                 Fact(t("Instalments", "किस्तें"), "${terms.count} × ${terms.instalment.rs()}")
                 if (s.last().amount != terms.instalment) Fact(t("Last instalment", "आखिरी किस्त"), s.last().amount.rs())
@@ -185,6 +190,7 @@ fun LoanScreen(id: String, go: (String) -> Unit, back: () -> Unit) {
         if (l.hasInstalments) {
             Fact(t("Instalments", "किस्तें"), "${l.count} × ${l.instalment.shown()}")
             Fact(t("Total to pay", "कुल देना है"), l.total.shown())
+            Fact(t("First due", "पहली किस्त"), LoanEngine.schedule(l).first().date.show())
             Fact(t("Last due", "आखिरी तारीख"), LoanEngine.schedule(l).last().date.show())
         } else {
             Fact(t("Interest per month", "महीने का ब्याज"), if (l.rate == 0.0) t("Interest free", "बिना ब्याज") else "${l.rate}".removeSuffix(".0") + "%")

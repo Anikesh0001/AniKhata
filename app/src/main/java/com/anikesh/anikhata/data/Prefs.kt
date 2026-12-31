@@ -29,8 +29,6 @@ class Prefs(context: Context) {
     var ownerName by Text("owner")
     var business by Text("business")
     var phone by Text("phone")
-    /** Written after the owner's name in messages: "Name (Dealer)". */
-    var role by Text("role", DEFAULTS.getValue("role"))
     var upi by Text("upi")
     var footer by Text("footer")
     var hindi by Flag("hindi")
@@ -55,15 +53,13 @@ class Prefs(context: Context) {
 
     companion object {
         /** Carried in a backup. The PIN and screen settings belong to the phone, not the book. */
-        val PORTABLE = listOf("owner", "business", "phone", "role", "upi", "footer")
-        val DEFAULTS = mapOf("role" to "Dealer")
+        val PORTABLE = listOf("owner", "business", "phone", "upi", "footer")
     }
 
     fun restore(values: Map<String, String>) {
         ownerName = values["owner"] ?: ownerName
         business = values["business"] ?: business
         phone = values["phone"] ?: phone
-        role = values["role"] ?: role
         upi = values["upi"] ?: upi
         footer = values["footer"] ?: footer
     }

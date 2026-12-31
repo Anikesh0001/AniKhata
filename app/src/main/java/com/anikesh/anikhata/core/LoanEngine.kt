@@ -63,12 +63,13 @@ object LoanEngine {
     fun schedule(loan: Loan): List<Due> {
         if (!loan.hasInstalments) return emptyList()
         val out = ArrayList<Due>(loan.count)
-        var day = loan.start
+        val shift = if (loan.fromStart) 1L else 0L
+        var day = loan.start.minusDays(shift)
         for (k in 1..loan.count) {
             var date = when (loan.type) {
                 LoanType.DAILY -> day.plusDays(1)
-                LoanType.WEEKLY -> loan.start.plusWeeks(k.toLong())
-                else -> loan.start.plusMonths(k.toLong())
+                LoanType.WEEKLY -> loan.start.plusWeeks(k - shift)
+                else -> loan.start.plusMonths(k - shift)
             }
             if (loan.skipSundays && date.dayOfWeek == DayOfWeek.SUNDAY) date = date.plusDays(1)
             day = date

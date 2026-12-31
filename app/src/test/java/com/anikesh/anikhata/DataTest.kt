@@ -162,9 +162,28 @@ class DataTest {
         assertEquals("Old", c.name); assertEquals("9876543210", c.phone); assertEquals("", c.father)
     }
 
+    @Test fun runningDailyLoansMoveToTheLoanDate() {
+        // A database exactly as 1.3.0 made it.
+        val file = context.getDatabasePath("three.db").apply { parentFile!!.mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            (1..3).forEach { Db.MIGRATIONS.getValue(it).forEach(db::execSQL) }; db.version = 3
+            db.execSQL("INSERT INTO customers(id, code, name, created_at) VALUES ('c', 'C-0001', 'Old', 1)")
+            fun loan(id: String, type: String = "DAILY", closed: String = "NULL") = db.execSQL("INSERT INTO loans(id, code, customer_id, type, principal, start, count, instalment, total, closed_on, created_at) VALUES ('$id', '$id', 'c', '$type', 100, '2026-01-01', 10, 20, 200, $closed, 1)")
+            fun pay(loan: String, day: String, voided: Int = 0) = db.execSQL("INSERT INTO receipts(id, code, loan_id, customer_id, amount, kind, mode, date, voided, created_at) VALUES ('$loan$day', 'R', '$loan', 'c', 20, 'INSTALMENT', 'CASH', '$day', $voided, 1)")
+            loan("unpaid"); loan("sameday"); pay("sameday", "2026-01-01"); pay("sameday", "2026-01-02")
+            loan("nextday"); pay("nextday", "2026-01-02"); pay("nextday", "2026-01-01", voided = 1)
+            loan("weekly", "WEEKLY"); loan("closed", closed = "'2026-01-20'")
+        }
+        val r = Repo(context, "three.db")
+        assertEquals(setOf("unpaid", "sameday"), r.loans().filter { it.fromStart }.map { it.id }.toSet()); assertEquals(5, r.loans().size)
+        // A backup from before the change gets the same treatment when it is restored.
+        r.db.execSQL("UPDATE loans SET from_start = 0"); r.db.execSQL(Db.DAILY_FROM_START); r.changed()
+        assertEquals(2, r.loans().count { it.fromStart })
+    }
+
     @Test fun reminderText() {
         val c = Customer("", "", "Sunita Devi")
-        App.prefs.role = "Dealer"; App.prefs.upi = ""
+        App.prefs.upi = ""
         assertEquals("""Namaste Sunita Devi,
 
 This is a reminder from Anikesh. Your instalment of Rs 13,400 is pending. It has been pending for 11 days.
@@ -172,7 +191,7 @@ This is a reminder from Anikesh. Your instalment of Rs 13,400 is pending. It has
 Please pay when you can. Thank you.
 
 Anikesh Finance
-Anikesh (Dealer)
+Anikesh
 9000000001""", Messages.reminder(c, Fixture.rs(13400), 11, hindi = false))
         assertTrue(Messages.reminder(c, 100, 1, hindi = false).contains("pending for 1 day."))
         assertTrue(Messages.reminder(c, 100, 0, instalment = false, hindi = false).contains("Your payment of Rs 1 is due today."))
@@ -180,7 +199,7 @@ Anikesh (Dealer)
         assertTrue(hi, hi.contains("आपकी ₹13,400 की किस्त बाकी है। यह 11 दिन से बाकी है।"))
         // The message language is separate from the app's, and does not leak into it.
         assertEquals("English", t("English", "Hindi"))
-        App.prefs.role = ""; App.prefs.business = ""
+        App.prefs.business = ""
         assertTrue(Messages.reminder(c, 100, 1, hindi = false).endsWith("Thank you.\n\nAnikesh\n9000000001"))
     }
 

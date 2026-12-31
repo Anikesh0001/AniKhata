@@ -72,6 +72,23 @@ class CoreTest {
         assertTrue(LoanEngine.covers(loan, listOf(first, lump.copy(voided = true)), "lump").isEmpty())
     }
 
+    @Test fun instalmentsStartOnTheLoanDate() {
+        val loan = daily.copy(instalment = rs(200), total = rs(20000), principal = rs(18000), penalty = 0, fromStart = true)
+        assertEquals(jan1, LoanEngine.schedule(loan).first().date); assertEquals(jan1.plusDays(99), LoanEngine.schedule(loan).last().date)
+        assertEquals(rs(200), LoanEngine.state(loan, emptyList(), jan1).dueToday)
+        // 400 on the loan date is today's and tomorrow's, so nothing is due until the day after.
+        val two = receipt(loan, rs(400), jan1, id = "two")
+        assertEquals(listOf(jan1, jan1.plusDays(1)), LoanEngine.covers(loan, listOf(two), "two").map { it.date })
+        assertEquals(0, LoanEngine.state(loan, listOf(two), jan1.plusDays(1)).dueNow); assertEquals(rs(200), LoanEngine.state(loan, listOf(two), jan1.plusDays(2)).dueToday)
+        // The same on any later day when nothing is behind.
+        val each = (0L..4L).map { receipt(loan, rs(200), jan1.plusDays(it)) }
+        assertEquals(listOf(5L, 6L).map { jan1.plusDays(it) }, LoanEngine.covers(loan, each + two.copy(date = jan1.plusDays(5)), "two").map { it.date })
+        assertEquals(jan1, LoanEngine.schedule(loan.copy(type = LoanType.WEEKLY)).first().date)
+        assertEquals(jan1.plusMonths(1), LoanEngine.schedule(loan.copy(type = LoanType.MONTHLY))[1].date)
+        val sunday = LocalDate.of(2026, 1, 4)
+        assertEquals(sunday.plusDays(1), LoanEngine.schedule(loan.copy(start = sunday, skipSundays = true)).first().date)
+    }
+
     @Test fun payingAheadIsNotOverdue() {
         val s = LoanEngine.state(daily, listOf(receipt(daily, rs(1200), jan1)), jan1.plusDays(5))
         assertEquals(0, s.dueNow); assertEquals(0, s.missed); assertEquals(jan1.plusDays(11), s.nextDue)
@@ -111,7 +128,7 @@ class CoreTest {
         repeat(400) { n ->
             val type = LoanType.entries[n % 4]
             val loan = if (type == LoanType.INTEREST_ONLY) interest.copy(rate = rnd.nextInt(0, 6) / 2.0, penalty = rs(rnd.nextLong(0, 50)))
-            else daily.copy(type = type, count = 20, instalment = rs(600), total = rs(11900), skipSundays = rnd.nextBoolean(), penalty = rs(rnd.nextLong(0, 50)))
+            else daily.copy(type = type, count = 20, instalment = rs(600), total = rs(11900), skipSundays = rnd.nextBoolean(), fromStart = rnd.nextBoolean(), penalty = rs(rnd.nextLong(0, 50)))
             val today = jan1.plusDays(rnd.nextLong(1, 400))
             val receipts = ArrayList<Receipt>()
             repeat(rnd.nextInt(0, 12)) { i ->

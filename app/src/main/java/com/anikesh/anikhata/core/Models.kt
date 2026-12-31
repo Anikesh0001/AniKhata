@@ -47,6 +47,8 @@ data class Loan(
     val closingInterest: Long = 0,
     val remindedAt: Long = 0,
     val createdAt: Long = 0,
+    /** The first instalment is due on [start] itself, not a day, week or month later. */
+    val fromStart: Boolean = false,
 ) {
     val closed get() = closedOn != null
     val hasInstalments get() = type != LoanType.INTEREST_ONLY

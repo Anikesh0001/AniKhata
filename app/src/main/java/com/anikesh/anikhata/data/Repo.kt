@@ -106,7 +106,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
             put("rate", r.rate); put("due_date", r.dueDate?.toString()); put("fee", r.fee)
             put("skip_sundays", if (r.skipSundays) 1 else 0); put("penalty", r.penalty); put("notes", r.notes)
             put("closed_on", r.closedOn?.toString()); put("discount", r.discount); put("closing_interest", r.closingInterest)
-            put("reminded_at", r.remindedAt); put("created_at", r.createdAt)
+            put("reminded_at", r.remindedAt); put("created_at", r.createdAt); put("from_start", if (r.fromStart) 1 else 0)
         })
         r
     }
@@ -226,7 +226,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
         c.s("aadhaar_enc"), c.s("aadhaar_last4"), c.s("photo_id"), c.l("created_at"), c.s("father"))
     private fun loan(c: Cursor) = Loan(c.s("id"), c.s("code"), c.s("customer_id"), LoanType.valueOf(c.s("type")), c.l("principal"), c.day("start")!!,
         c.l("count").toInt(), c.l("instalment"), c.l("total"), c.getDouble(c.getColumnIndexOrThrow("rate")), c.day("due_date"), c.l("fee"),
-        c.l("skip_sundays") == 1L, c.l("penalty"), c.s("notes"), c.day("closed_on"), c.l("discount"), c.l("closing_interest"), c.l("reminded_at"), c.l("created_at"))
+        c.l("skip_sundays") == 1L, c.l("penalty"), c.s("notes"), c.day("closed_on"), c.l("discount"), c.l("closing_interest"), c.l("reminded_at"), c.l("created_at"), c.l("from_start") == 1L)
     private fun receipt(c: Cursor) = Receipt(c.s("id"), c.s("code"), c.s("loan_id"), c.s("customer_id"), c.l("amount"), ReceiptKind.valueOf(c.s("kind")),
         PayMode.valueOf(c.s("mode")), c.day("date")!!, c.s("collector"), c.s("note"), c.l("voided") == 1L, c.l("created_at"))
     private fun attachment(c: Cursor) = Attachment(c.s("id"), c.s("owner_id"), c.s("name"), c.s("mime"), c.l("size"), c.l("created_at"))
@@ -234,12 +234,20 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
 
 class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, VERSION) {
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         val TABLES = listOf("customers", "loans", "receipts", "collectors", "attachments", "counters")
 
         /**
+         * Daily loans used to begin the day after the loan. Running ones now begin on the
+         * loan date, except where the first payment came later: moving those a day earlier
+         * would turn payments made on time into late ones. Closed loans are never touched.
+         */
+        const val DAILY_FROM_START = """UPDATE loans SET from_start = 1 WHERE type = 'DAILY' AND closed_on IS NULL AND start >=
+            IFNULL((SELECT MIN(r.date) FROM receipts r WHERE r.loan_id = loans.id AND r.voided = 0 AND r.kind = 'INSTALMENT'), start)"""
+
+        /**
          * To change the database in an app update: raise VERSION and add the next
-         * entry here, e.g. 4 to listOf("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''").
+         * entry here, e.g. 5 to listOf("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''").
          * Never edit an entry that has shipped. Installed phones run only the new
          * ones, so everybody's records carry over.
          */
@@ -270,6 +278,7 @@ class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null
             // could not read it, and this number makes it refuse such a backup.
             2 to emptyList(),
             3 to listOf("ALTER TABLE customers ADD COLUMN father TEXT NOT NULL DEFAULT ''"),
+            4 to listOf("ALTER TABLE loans ADD COLUMN from_start INTEGER NOT NULL DEFAULT 0", DAILY_FROM_START),
         )
     }
 

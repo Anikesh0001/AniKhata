@@ -35,7 +35,7 @@ class NewScreensTest : ScreenHarness() {
         type("Search customer", "sunita"); rule.onAllNodes(hasText("Sunita Devi") and hasClickAction()).onFirst().performClick()
         see("Balance to pay"); see("Send reminder"); shot("32-customer-reminder")
         icon("Back"); icon("Clear search"); tap("Reminders (2)"); see("Message language"); shot("33-reminders")
-        tap("WhatsApp"); sent().data!!.getQueryParameter("text")!!.let { assertTrue(it, it.startsWith("Namaste Sunita Devi,\n\nThis is a reminder from Anikesh.")); assertTrue(it, it.endsWith("Anikesh (Dealer)\n9000000001")) }
+        tap("WhatsApp"); sent().data!!.getQueryParameter("text")!!.let { assertTrue(it, it.startsWith("Namaste Sunita Devi,\n\nThis is a reminder from Anikesh.")); assertTrue(it, it.endsWith("Anikesh\n9000000001")) }
         tap("हिन्दी"); tap("SMS"); sent().getStringExtra("sms_body")!!.let { assertTrue(it, it.startsWith("नमस्ते Sunita Devi जी")); assertFalse(it, it.contains("reminder")) }
         see("Reminders") // the app itself stays in English
         icon("Back"); tap("Customers"); tap("Sunita Devi")
@@ -53,8 +53,8 @@ class NewScreensTest : ScreenHarness() {
     }
 
     @Test fun fatherAndPhotoOnTheForm() {
-        start(); tap("Customers"); tap("Sunita Devi"); icon("Edit"); see("Customer photo"); see("Father's name")
-        type("Father's name", "Mohan Lal"); tap("Gallery")
+        start(); tap("Customers"); tap("Sunita Devi"); icon("Edit"); see("Customer photo"); see("Father's or husband's name")
+        type("Father's or husband's name", "Mohan Lal"); tap("Gallery")
         val f = File(rule.activity.cacheDir, "pick.jpg")
         Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7A9E87.toInt()) }.let { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
         val asked = shadowOf(rule.activity).nextStartedActivityForResult
@@ -90,6 +90,17 @@ class NewScreensTest : ScreenHarness() {
         tap("Open loan L-0001"); see("Day by day"); see("Paid late, on"); see("Due today")
         rule.onNodeWithText("Day by day").performScrollTo(); shot("42-day-by-day")
         rule.onAllNodesWithText("Not paid").assertCountEquals(0)
+    }
+
+    @Test fun payingDoubleOnTheLoanDateIsTodayAndTomorrow() {
+        start(); tap("Customers"); tap("Imran Sheikh"); tap("Give loan")
+        type("Amount given", "18000"); type("How many days", "100"); type("Each instalment", "200")
+        see("Same day as the loan"); rule.onNode(hasText("First instalment")).performScrollTo(); shot("43-first-instalment"); tap("Save loan")
+        tap("Receive payment"); see("Save ₹200"); type("Amount received", "400"); see("Goes to these dates"); tap("Save ₹400"); see("Balance after this")
+        val r = repo.receipts().first { it.amount == 40000L }
+        assertEquals(listOf(LocalDate.now(), LocalDate.now().plusDays(1)), LoanEngine.covers(repo.loan(r.loanId)!!, repo.receiptsOfLoan(r.loanId), r.id).map { it.date })
+        icon("Back"); icon("Edit"); see("First instalment"); tap("Next day"); tap("Save loan"); see("Day by day")
+        assertFalse(repo.loan(r.loanId)!!.fromStart)
     }
 
     @Test fun backupSaysWhatIsMissingAndTakesAFolder() {

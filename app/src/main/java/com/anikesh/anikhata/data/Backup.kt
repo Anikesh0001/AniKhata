@@ -83,7 +83,7 @@ class Backup(private val context: Context, private val repo: Repo, private val p
             tables.put(t, rows)
         }
         val settings = JSONObject()
-        Prefs.PORTABLE.forEach { settings.put(it, prefs.sp.getString(it, Prefs.DEFAULTS[it] ?: "")) }
+        Prefs.PORTABLE.forEach { settings.put(it, prefs.sp.getString(it, "")) }
         return JSONObject().put("schema", Db.VERSION).put("createdAt", System.currentTimeMillis()).put("tables", tables).put("settings", settings)
     }
 
@@ -104,7 +104,7 @@ class Backup(private val context: Context, private val repo: Repo, private val p
             }
             val data = json ?: throw Crypto.NotABackup()
             if (data.getInt("schema") > Db.VERSION) throw NewerVersion()
-            load(data.getJSONObject("tables"))
+            load(data.getJSONObject("tables"), data.getInt("schema"))
             val old = repo.attachmentDir.listFiles().orEmpty().map { it.name }.toSet()
             val new = temp.listFiles().orEmpty()
             new.forEach { it.copyTo(repo.file(it.name), overwrite = true) }
@@ -115,7 +115,7 @@ class Backup(private val context: Context, private val repo: Repo, private val p
         } finally { temp.deleteRecursively() }
     }
 
-    private fun load(tables: JSONObject) {
+    private fun load(tables: JSONObject, schema: Int) {
         val db = repo.db
         db.beginTransaction()
         try {
@@ -136,6 +136,7 @@ class Backup(private val context: Context, private val repo: Repo, private val p
                     db.insertOrThrow(t, null, v)
                 }
             }
+            if (schema < 4) db.execSQL(Db.DAILY_FROM_START) // the same change an app update makes
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
