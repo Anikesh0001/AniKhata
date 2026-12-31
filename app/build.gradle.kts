@@ -21,8 +21,8 @@ android {
         applicationId = "com.anikesh.anikhata"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
         // The GitHub repository whose releases the in-app updater offers.
         buildConfigField("String", "UPDATE_REPO", "\"Anikesh0001/AniKhata\"")
     }
