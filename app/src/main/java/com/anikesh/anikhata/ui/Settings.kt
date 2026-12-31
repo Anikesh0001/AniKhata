@@ -81,7 +81,7 @@ fun ProfileForm(back: () -> Unit) {
 
 @Composable
 fun Security(activity: MainActivity?, back: () -> Unit) {
-    var step by remember { mutableStateOf("") } // "", "new", "again", "off"
+    var step by remember { mutableStateOf("") } // "", "change", "new", "again", "off"
     var first by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -92,6 +92,9 @@ fun Security(activity: MainActivity?, back: () -> Unit) {
             when (step) {
                 "new" -> { first = pin; message = null; step = "again" }
                 "again" -> if (pin == first) scope.launch { p.pinHash = withContext(Dispatchers.Default) { Crypto.hashPin(pin) }; p.pinFails = 0; step = "" } else { message = t("The two PINs do not match. Start again.", "दोनों पिन अलग हैं। फिर से शुरू करें।"); step = "new" }
+                "change" -> scope.launch {
+                    if (withContext(Dispatchers.Default) { Crypto.checkPin(pin, p.pinHash) }) { message = null; step = "new" } else message = t("Wrong PIN. Try again.", "गलत पिन। फिर से डालें।")
+                }
                 else -> scope.launch {
                     if (withContext(Dispatchers.Default) { Crypto.checkPin(pin, p.pinHash) }) { p.pinHash = ""; p.biometric = false; step = "" } else message = t("Wrong PIN. Try again.", "गलत पिन। फिर से डालें।")
                 }
@@ -103,6 +106,7 @@ fun Security(activity: MainActivity?, back: () -> Unit) {
         val on = p.pinHash.isNotEmpty()
         Toggle(t("Lock with a PIN", "पिन से लॉक करें"), t("Asked when the app opens, and after a minute away", "ऐप खोलने पर और एक मिनट बाहर रहने पर पूछा जाएगा"), on) { message = null; step = if (it) "new" else "off" }
         if (on && activity?.canUseFingerprint == true) Toggle(t("Fingerprint", "फ़िंगरप्रिंट"), t("Open without typing the PIN", "बिना पिन डाले खोलें"), p.biometric) { p.biometric = it }
+        if (on) TextButton({ message = null; step = "change" }) { Text(t("Change PIN", "पिन बदलें")) }
         if (on) TextButton({ Lock.locked = true }) { Text(t("Lock now", "अभी लॉक करें")) }
         Toggle(t("Block screenshots", "स्क्रीनशॉट रोकें"), t("Also hides the app in the recent apps list", "हाल के ऐप्स में भी नहीं दिखेगा"), p.blockScreenshots) { p.blockScreenshots = it }
         Panel { Hint(t("There is no \"forgot PIN\", because nobody else has your data. If you forget it, you must clear the app and restore your backup.", "\"पिन भूल गए\" का विकल्प नहीं है, क्योंकि आपका डेटा किसी और के पास नहीं है। भूलने पर ऐप साफ़ करके बैकअप से वापस लाना होगा।")) }

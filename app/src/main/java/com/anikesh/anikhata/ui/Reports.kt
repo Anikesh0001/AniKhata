@@ -68,6 +68,8 @@ fun Reports(go: (String) -> Unit, bar: @Composable () -> Unit) {
     var span by rememberSaveable { mutableStateOf(Span.MONTH) }
     var from by rememberSaveable { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
     var to by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var showInterest by rememberSaveable { mutableStateOf(false) }
+    var allCustomers by rememberSaveable { mutableStateOf(false) }
     val book = load { App.repo.book() }
     Page(t("Reports", "रिपोर्ट"), bottom = bar, actions = { IconButton({ go("export-all") }) { Icon(Icons.Filled.Download, t("Export", "एक्सपोर्ट")) } }) {
         SpanPicker(span, from, to, { span = it }, { from = it }, { to = it })
@@ -82,7 +84,7 @@ fun Reports(go: (String) -> Unit, bar: @Composable () -> Unit) {
 
         Row(Modifier.padding(top = 18.dp)) {
             Figure(t("Received", "जमा"), got.sumOf { it.amount }.shown(), Modifier.weight(1f), LocalInks.current.received)
-            Figure(t("Given", "दिया"), given.sumOf { it.principal }.shown(), Modifier.weight(1f).padding(start = 12.dp))
+            Figure(t("Given", "दिया") + if (given.isEmpty()) "" else if (given.size == 1) t(" (1 loan)", " (1 लोन)") else t(" (${given.size} loans)", " (${given.size} लोन)"), given.sumOf { it.principal }.shown(), Modifier.weight(1f).padding(start = 12.dp))
         }
         Row(Modifier.padding(top = 14.dp)) {
             Figure(t("Earned", "कमाई"), (earned - discounts).shown(), Modifier.weight(1f))
@@ -90,22 +92,38 @@ fun Reports(go: (String) -> Unit, bar: @Composable () -> Unit) {
         }
         Hint(t("Earned is the interest part of what was received, plus penalties and fees, less discounts.", "कमाई यानी जमा रकम में ब्याज का हिस्सा, जुर्माना और फ़ीस, छूट घटाकर।"), Modifier.padding(top = 8.dp))
         if (got.isNotEmpty()) {
-            Section(t("Received over time", "समय के साथ जमा"))
-            Trend(got, a ?: got.minOf { it.date }, z)
+            val interest = got.map { r -> r.date to (loanById[r.loanId]?.let { LoanEngine.earned(it, r) } ?: 0) }.filter { it.second > 0 }
+            Section(t("Over time", "समय के साथ"), t("All payments", "सभी जमा")) { go("payments") }
+            Choices(listOf(false, true), showInterest, { if (it) t("Interest", "ब्याज") else t("Received", "जमा") }) { showInterest = it }
+            val points = if (showInterest) interest else got.map { it.date to it.amount }
+            if (points.isEmpty()) Hint(t("No interest received in this period.", "इस अवधि में ब्याज नहीं आया।")) else Trend(points, a ?: got.minOf { it.date }, z)
+            Fact(t("Average payment", "औसत जमा"), (got.sumOf { it.amount } / got.size / 100 * 100).shown())
             Section(t("How it was paid", "कैसे जमा हुआ"))
             PayMode.entries.forEach { m -> got.filter { it.mode == m }.sumOf { it.amount }.let { if (it > 0) Fact(m.label, it.shown()) } }
             Section(t("What it was for", "किस मद में"))
             ReceiptKind.entries.forEach { k -> got.filter { it.kind == k }.sumOf { it.amount }.let { if (it > 0) Fact(k.label, it.shown()) } }
+            fun interestIn(r: List<Receipt>) = r.sumOf { x -> loanById[x.loanId]?.let { LoanEngine.earned(it, x) } ?: 0 }
             val by = got.groupBy { it.collector }
             if (by.size > 1) {
                 Section(t("Who received it", "किसने लिया"))
-                by.toList().sortedByDescending { (_, r) -> r.sumOf { it.amount } }.forEach { (n, r) -> Fact(n.ifBlank { App.prefs.ownerName } + " (${r.size})", r.sumOf { it.amount }.shown()) }
+                by.toList().sortedByDescending { (_, r) -> r.sumOf { it.amount } }.forEach { (n, r) ->
+                    Line(n.ifBlank { App.prefs.ownerName }, t("${r.size} payments · interest ${interestIn(r).shown()}", "${r.size} जमा · ब्याज ${interestIn(r).shown()}"), r.sumOf { it.amount }.shown())
+                }
             }
+            val people = got.groupBy { it.customerId }.toList().sortedByDescending { (_, r) -> r.sumOf { it.amount } }
+            Section(t("By customer", "ग्राहक के हिसाब से") + " (${people.size})")
+            (if (allCustomers) people else people.take(10)).forEach { (id, r) ->
+                val c = b.customerById[id]
+                Line(c?.name ?: t("Deleted customer", "हटाया गया ग्राहक"), t("Interest ${interestIn(r).shown()} · left ${b.owes(id).shown()}", "ब्याज ${interestIn(r).shown()} · बाकी ${b.owes(id).shown()}"),
+                    r.sumOf { it.amount }.shown(), amountColor = LocalInks.current.received, lead = { Avatar(c?.name ?: "?", c?.photoId ?: "") }, onClick = if (c == null) null else ({ go("customer/$id") }))
+            }
+            if (!allCustomers && people.size > 10) TextButton({ allCustomers = true }) { Text(t("Show all", "सभी दिखाएं")) }
         }
         Section(t("As of today", "आज की स्थिति"))
         val active = b.loans.filter { !it.closed }
         Fact(t("Active loans", "चालू लोन"), "${active.size}")
         Fact(t("Closed loans", "बंद लोन"), "${b.loans.size - active.size}")
+        LoanEngine.recoveryPercent(b.loans, b.receiptsByLoan, b.today)?.let { Fact(t("Paid, of all that fell due", "जितना देना था, उसमें से जमा"), "$it%") }
         Fact(t("Your money still out", "आपका पैसा बाहर"), active.sumOf { b.state(it).principalLeft }.shown())
         Fact(t("Total to receive", "कुल लेना है"), active.sumOf { b.state(it).toClose }.shown())
         val late = active.filter { b.state(it).overdue > 0 }.groupBy { it.customerId }.mapValues { (_, l) -> l.sumOf { b.state(it).overdue } to l.maxOf { b.state(it).daysLate } }.toList().sortedByDescending { it.second.first }
@@ -116,23 +134,26 @@ fun Reports(go: (String) -> Unit, bar: @Composable () -> Unit) {
     }
 }
 
-/** Bars of money received: by day up to a month, by month beyond that. */
+/** Bars of money by date: by day up to a month, by month beyond that. */
 @Composable
-private fun Trend(got: List<Receipt>, from: LocalDate, to: LocalDate) {
+private fun Trend(got: List<Pair<LocalDate, Long>>, from: LocalDate, to: LocalDate) {
     val days = ChronoUnit.DAYS.between(from, to) + 1
     val byDay = days <= 31
     val buckets: List<Pair<String, Long>> = if (byDay) {
-        val sums = got.groupBy { it.date }
-        (0 until days).map { from.plusDays(it) }.map { d -> d.show().substringBeforeLast(' ') to sums[d].orEmpty().sumOf { it.amount } }
+        val sums = got.groupBy { it.first }
+        (0 until days).map { from.plusDays(it) }.map { d -> d.show().substringBeforeLast(' ') to sums[d].orEmpty().sumOf { it.second } }
     } else {
-        val sums = got.groupBy { it.date.withDayOfMonth(1) }
-        generateSequence(from.withDayOfMonth(1)) { it.plusMonths(1) }.takeWhile { it <= to }.toList().takeLast(24).map { m -> m.show().substringAfter(' ') to sums[m].orEmpty().sumOf { it.amount } }
+        val sums = got.groupBy { it.first.withDayOfMonth(1) }
+        generateSequence(from.withDayOfMonth(1)) { it.plusMonths(1) }.takeWhile { it <= to }.toList().takeLast(24).map { m -> m.show().substringAfter(' ') to sums[m].orEmpty().sumOf { it.second } }
     }
     val max = buckets.maxOf { it.second }.coerceAtLeast(1)
     val best = buckets.maxBy { it.second }
     val color = LocalInks.current.received
     val base = MaterialTheme.colorScheme.outlineVariant
-    Hint(t("Highest: ${best.second.shown()}, ${best.first}", "सबसे ज़्यादा: ${best.second.shown()}, ${best.first}"))
+    val paidIn = buckets.filter { it.second > 0 }
+    Hint(t("Highest: ${best.second.shown()}, ${best.first}", "सबसे ज़्यादा: ${best.second.shown()}, ${best.first}"), Modifier.padding(top = 8.dp))
+    // Days with nothing at all are left out: "lowest: zero" would say little.
+    if (paidIn.size > 1) paidIn.minBy { it.second }.let { Hint(t("Lowest: ${it.second.shown()}, ${it.first}", "सबसे कम: ${it.second.shown()}, ${it.first}")) }
     Canvas(Modifier.fillMaxWidth().height(120.dp).padding(top = 8.dp)) {
         val step = size.width / buckets.size
         val w = (step * 0.7f).coerceAtMost(28.dp.toPx())
@@ -210,5 +231,24 @@ fun ExportScreen(customerId: String, back: () -> Unit) {
                 busy = false
             }
         }, Modifier.padding(top = 12.dp)) { Text(t("Share full lists: customers, loans, payments (3 CSV files)", "पूरी सूची भेजें: ग्राहक, लोन, जमा (3 CSV फ़ाइलें)")) }
+    }
+}
+
+/** Every payment, newest first, whoever it came from. */
+@Composable
+fun AllPayments(go: (String) -> Unit, back: () -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val book = load { App.repo.book() }
+    Page(t("All payments", "सभी जमा"), back, scroll = false) {
+        val b = book ?: return@Page
+        val shown = b.receipts.filter { r -> q.isBlank() || b.customerById[r.customerId]?.name.orEmpty().contains(q.trim(), true) || r.code.contains(q.trim(), true) || Money.parse(q) == r.amount }
+        Field(t("Search name, receipt or amount", "नाम, रसीद या रकम खोजें"), q, { q = it }, Modifier.padding(horizontal = 16.dp), trailing = { Icon(Icons.Filled.Search, null) })
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
+            if (shown.isEmpty()) item { Hint(if (b.receipts.isEmpty()) t("Nothing received yet.", "अभी कुछ जमा नहीं हुआ।") else t("No payment matches this search.", "इस खोज से कोई जमा नहीं मिली।"), Modifier.padding(top = 20.dp)) }
+            items(shown, { it.id }) { r ->
+                Line(b.customerById[r.customerId]?.name ?: t("Deleted customer", "हटाया गया ग्राहक"), listOf(r.date.show(), r.kind.label, r.mode.label, if (r.voided) t("Cancelled", "रद्द") else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                    r.amount.shown(), r.code, if (r.voided) MaterialTheme.colorScheme.onSurfaceVariant else LocalInks.current.received, struck = r.voided) { go("receipt/${r.id}") }
+            }
+        }
     }
 }

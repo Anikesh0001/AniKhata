@@ -85,6 +85,11 @@ fun DayBook(go: (String) -> Unit, bar: @Composable () -> Unit) {
                 Figure(t("Still to receive", "लेना बाकी"), active.sumOf { b.state(it).toClose }.shown(), Modifier.weight(1f))
                 Figure(t("Overdue", "देर से बाकी"), active.sumOf { b.state(it).overdue }.shown(), Modifier.weight(1f).padding(start = 12.dp), LocalInks.current.late)
             }
+            val (target, collected) = LoanEngine.dayTarget(b.loans, b.receiptsByLoan, today)
+            if (target > 0) {
+                Hint(t("Collected ${collected.shown()} of ${target.shown()} due today", "आज के ${target.shown()} में से ${collected.shown()} जमा"), Modifier.padding(top = 14.dp))
+                LinearProgressIndicator({ collected.toFloat() / target }, Modifier.fillMaxWidth().padding(top = 6.dp), color = LocalInks.current.received, drawStopIndicator = {})
+            }
             Section(t("Collect today", "आज लेना है") + if (due.isEmpty()) "" else " (${due.size})", if (due.isEmpty()) null else t("Send reminders", "याद दिलाएं")) { go("reminders") }
             if (due.isEmpty()) Hint(if (b.loans.isEmpty()) t("Nothing here yet. Give your first loan, or add an old one with its real date.", "अभी कुछ नहीं है। पहला लोन दें, या पुराना लोन उसकी असली तारीख के साथ जोड़ें।") else t("Nobody has a payment due today.", "आज किसी का भुगतान बाकी नहीं है।"))
             due.forEach { l ->

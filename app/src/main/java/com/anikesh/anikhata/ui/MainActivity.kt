@@ -128,6 +128,7 @@ fun Screens(nav: NavHostController, activity: MainActivity?, start: String = "to
         composable("receipt-edit/{id}") { CollectForm("", it.arguments!!.getString("id")!!, null, back) { nav.popBackStack() } }
         composable("receipt/{id}") { ReceiptScreen(it.arguments!!.getString("id")!!, go, back) }
         composable("close/{loan}") { CloseForm(it.arguments!!.getString("loan")!!, back) }
+        composable("payments") { AllPayments(go, back) }
         composable("reminders") { Reminders(go, back) }
         composable("export/{customer}") { ExportScreen(it.arguments!!.getString("customer")!!, back) }
         composable("export-all") { ExportScreen("", back) }

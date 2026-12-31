@@ -226,7 +226,7 @@ class Repo(private val context: Context, dbName: String? = "anikhata.db") {
 
 class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, VERSION) {
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         val TABLES = listOf("customers", "loans", "receipts", "collectors", "attachments", "counters")
 
         /**
@@ -258,6 +258,9 @@ class Db(context: Context, name: String?) : SQLiteOpenHelper(context, name, null
                 "CREATE INDEX idx_receipts_loan ON receipts(loan_id)",
                 "CREATE INDEX idx_attachments_owner ON attachments(owner_id)",
             ),
+            // 1.1.0 added the payment mode OTHER. No table changes, but an older app
+            // could not read it, and this number makes it refuse such a backup.
+            2 to emptyList(),
         )
     }
 

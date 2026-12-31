@@ -136,6 +136,22 @@ class CoreTest {
         assertEquals(rs(2100), LoanEngine.profit(daily.copy(fee = rs(100)), all))
     }
 
+    @Test fun dayTargetAndRecovery() {
+        val r = listOf(receipt(daily, rs(240), jan1.plusDays(2)), receipt(daily, rs(200), jan1.plusDays(5)))
+        // By day 5, 600 fell due and 240 had come in: 360 to collect, 200 of it collected that day.
+        assertEquals(rs(360) to rs(200), LoanEngine.dayTarget(listOf(daily), mapOf("l" to r), jan1.plusDays(5)))
+        assertEquals(73, LoanEngine.recoveryPercent(listOf(daily), mapOf("l" to r), jan1.plusDays(5))) // 440 of 600
+        // Paying far ahead does not push the day's target or the rate past the full amount.
+        val ahead = listOf(receipt(daily, rs(5000), jan1.plusDays(5)))
+        assertEquals(rs(600) to rs(600), LoanEngine.dayTarget(listOf(daily), mapOf("l" to ahead), jan1.plusDays(5)))
+        assertEquals(100, LoanEngine.recoveryPercent(listOf(daily), mapOf("l" to ahead), jan1.plusDays(5)))
+        val closed = daily.copy(closedOn = jan1.plusDays(5), discount = rs(1000))
+        assertEquals(75, LoanEngine.recoveryPercent(listOf(closed), mapOf("l" to listOf(receipt(daily, rs(3000), jan1.plusDays(5)))), jan1.plusDays(9)))
+        assertNull(LoanEngine.recoveryPercent(emptyList(), emptyMap(), jan1))
+        assertEquals(6.0, LoanEngine.flatMonthlyPercent(LoanType.DAILY, rs(10000), rs(12000), 100), 0.001)
+        assertEquals(2.0, LoanEngine.flatMonthlyPercent(LoanType.MONTHLY, rs(10000), rs(12000), 10), 0.001)
+    }
+
     @Test fun aadhaarChecksum() {
         // Verhoeff reference vector 2363, extended to a valid 12-digit number by search.
         val base = "99994105705"

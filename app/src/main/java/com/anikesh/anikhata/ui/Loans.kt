@@ -133,6 +133,7 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
                 if (s.last().amount != terms.instalment) Fact(t("Last instalment", "आखिरी किस्त"), s.last().amount.rs())
                 Fact(t("Total to pay", "कुल देना है"), terms.total.rs())
                 Fact(t("Interest in this", "इसमें ब्याज"), (terms.total - p).rs())
+                if (terms.total > p) Fact(t("Flat interest", "फ़्लैट ब्याज"), t("about ", "करीब ") + "%.1f".format(java.util.Locale.ENGLISH, LoanEngine.flatMonthlyPercent(type, p, terms.total, terms.count)).removeSuffix(".0") + t("% per month", "% महीना"))
                 Fact(t("First due", "पहली किस्त"), s.first().date.show())
                 Fact(t("Last due", "आखिरी तारीख"), s.last().date.show())
             } else {
@@ -140,6 +141,7 @@ fun LoanForm(id: String, customerId: String, back: () -> Unit, done: (String) ->
                 if (r > 0) Fact(t("First interest due", "पहला ब्याज"), startDate.plusMonths(1).show())
                 if (dueDate.isNotEmpty()) Fact(t("Return by", "कब तक लौटाना है"), LocalDate.parse(dueDate).show())
             }
+            (Money.parse(fee) ?: 0).let { if (it in 1..p) Fact(t("Cash to hand over", "हाथ में देना है"), (p - it).rs()) }
         } else if (tried) Hint(problem, Modifier.padding(top = 14.dp), MaterialTheme.colorScheme.error)
     }
 }

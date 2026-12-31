@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 enum class LoanType { DAILY, WEEKLY, MONTHLY, INTEREST_ONLY }
 enum class ReceiptKind { INSTALMENT, INTEREST, PRINCIPAL, PENALTY }
-enum class PayMode { CASH, UPI, BANK }
+enum class PayMode { CASH, UPI, BANK, OTHER }
 
 data class Customer(
     val id: String,

@@ -28,32 +28,37 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w393dp-h851dp-420dpi")
-class ScreensTest {
-    private val rule = createAndroidComposeRule<MainActivity>()
+abstract class ScreenHarness {
+    protected val rule = createAndroidComposeRule<MainActivity>()
     private val before = object : ExternalResource() {
         override fun before() { Fixture.key(1); Lock.locked = false }
     }
     @get:Rule val chain: RuleChain = RuleChain.outerRule(before).around(rule)
-    private val repo get() = App.repo
+    protected val repo get() = App.repo
 
-    private fun shot(name: String) {
+    protected fun shot(name: String) {
         rule.waitForIdle()
         val v = rule.activity.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { v.draw(Canvas(b)) }
         File("screenshots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-    private fun see(text: String) = rule.waitUntilAtLeastOneExists(hasText(text, substring = true), 15_000)
-    private fun tap(text: String) { see(text); rule.onAllNodes(hasText(text) and hasClickAction()).onFirst().apply { runCatching { performScrollTo() } }.performClick(); rule.waitForIdle() }
-    private fun icon(desc: String) { rule.waitUntilAtLeastOneExists(hasContentDescription(desc), 15_000); rule.onAllNodesWithContentDescription(desc).onFirst().performClick(); rule.waitForIdle() }
-    private fun type(label: String, text: String) { see(label); rule.onAllNodes(hasText(label) and hasSetTextAction()).onFirst().apply { runCatching { performScrollTo() } }.performTextReplacement(text); rule.waitForIdle() }
-    private fun start(fill: Boolean = true) {
+    protected fun see(text: String) = rule.waitUntilAtLeastOneExists(hasText(text, substring = true), 15_000)
+    protected fun tap(text: String) { see(text); rule.onAllNodes(hasText(text) and hasClickAction()).onFirst().apply { runCatching { performScrollTo() } }.performClick(); rule.waitForIdle() }
+    protected fun icon(desc: String) { rule.waitUntilAtLeastOneExists(hasContentDescription(desc), 15_000); rule.onAllNodesWithContentDescription(desc).onFirst().performClick(); rule.waitForIdle() }
+    protected fun type(label: String, text: String) { see(label); rule.onAllNodes(hasText(label) and hasSetTextAction()).onFirst().apply { runCatching { performScrollTo() } }.performTextReplacement(text); rule.waitForIdle() }
+    protected fun start(fill: Boolean = true) {
         if (fill) Fixture.fill(repo)
         rule.runOnUiThread { App.prefs.business = "Anikesh Finance"; App.prefs.upi = "anikesh@upi"; App.prefs.ownerName = "Anikesh" }
         see("Still to receive")
     }
-    private fun sent(): Intent = shadowOf(rule.activity.application).nextStartedActivity ?: shadowOf(rule.activity).nextStartedActivity
+    protected fun sent(): Intent = shadowOf(rule.activity.application).nextStartedActivity ?: shadowOf(rule.activity).nextStartedActivity
+}
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w393dp-h851dp-420dpi")
+class ScreensTest : ScreenHarness() {
     @Test fun firstRunToFirstPayment() {
         see("Start my book"); shot("01-welcome")
         type("Your name", "Anikesh"); tap("Start my book")

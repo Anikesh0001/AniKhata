@@ -28,6 +28,7 @@ val PayMode.label get() = when (this) {
     PayMode.CASH -> t("Cash", "नकद")
     PayMode.UPI -> "UPI"
     PayMode.BANK -> t("Bank", "बैंक")
+    PayMode.OTHER -> t("Other", "अन्य")
 }
 val Entry.label get() = when (type) {
     EntryType.GIVEN -> t("Loan given", "लोन दिया")

@@ -212,6 +212,50 @@ object LoanEngine {
     fun profit(loan: Loan, receipts: List<Receipt>): Long =
         loan.fee - loan.discount + receipts.filter { it.loanId == loan.id }.sumOf { earned(loan, it) }
 
+    /** What was to be collected on [day], and how much of that came in the same day. */
+    fun dayTarget(loans: List<Loan>, receipts: Map<String, List<Receipt>>, day: LocalDate): Pair<Long, Long> {
+        var target = 0L
+        var got = 0L
+        for (l in loans) {
+            if (l.start > day || (l.closedOn != null && l.closedOn < day)) continue
+            val mine = receipts[l.id].orEmpty()
+            val open = l.copy(closedOn = null, discount = 0, closingInterest = 0)
+            val due = state(open, mine.filter { it.date < day }, day).dueNow
+            target += due
+            got += due - state(open, mine, day).dueNow
+        }
+        return target to got
+    }
+
+    /**
+     * Of everything that has fallen due so far, the percentage that was paid.
+     * On a closed loan, what was let off as a discount counts as not paid.
+     */
+    fun recoveryPercent(loans: List<Loan>, receipts: Map<String, List<Receipt>>, today: LocalDate): Int? {
+        var due = 0L
+        var paid = 0L
+        for (l in loans) {
+            val s = state(l, receipts[l.id].orEmpty(), today)
+            if (l.closed) {
+                val got = s.paid + s.interestPaid + s.penaltyPaid
+                due += got + l.discount
+                paid += got
+            } else {
+                var fell = dues(l, receipts[l.id].orEmpty(), today).filter { it.date <= today }.sumOf { it.amount }
+                if (l.dueDate != null && l.dueDate <= today) fell += l.principal
+                due += fell
+                paid += (fell - s.dueNow).coerceAtLeast(0)
+            }
+        }
+        return if (due == 0L) null else Money.ratio(paid, 100, due).toInt()
+    }
+
+    /** Interest as a flat percent of the amount given, for each month of the term. */
+    fun flatMonthlyPercent(type: LoanType, principal: Long, total: Long, count: Int): Double {
+        val months = when (type) { LoanType.DAILY -> count / 30.0; LoanType.WEEKLY -> count * 7 / 30.0; else -> count.toDouble() }
+        return if (principal <= 0 || months <= 0) 0.0 else (total - principal) * 100.0 / principal / months
+    }
+
     /** How a closing payment is divided: penalty first, then interest, then the loan itself. */
     fun splitClosing(loan: Loan, state: LoanState, extraInterest: Long, collected: Long): List<Pair<ReceiptKind, Long>> {
         var left = collected

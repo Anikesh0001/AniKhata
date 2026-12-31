@@ -135,6 +135,20 @@ class DataTest {
         assertEquals("codes carry on", "C-0005", other.saveCustomer(Customer("", "", "Next"), null).code)
     }
 
+    @Test fun updatingFromVersion1KeepsEveryRecord() {
+        // A database exactly as 1.0.x made it.
+        val file = context.getDatabasePath("old.db").apply { parentFile!!.mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            Db.MIGRATIONS.getValue(1).forEach(db::execSQL); db.version = 1
+            db.execSQL("INSERT INTO customers(id, code, name, created_at) VALUES ('c', 'C-0001', 'Old', 1)")
+            db.execSQL("INSERT INTO loans(id, code, customer_id, type, principal, start, created_at) VALUES ('l', 'L-0001', 'c', 'INTEREST_ONLY', 5000, '2026-01-01', 1)")
+        }
+        val r = Repo(context, "old.db")
+        assertEquals("Old", r.customers().single().name); assertEquals(5000, r.loans().single().principal); assertEquals(Db.VERSION, r.db.version)
+        r.saveReceipt(Receipt("", "", "l", "c", 100, ReceiptKind.PRINCIPAL, PayMode.OTHER, LocalDate.now()))
+        assertEquals(PayMode.OTHER, r.receipts().single().mode)
+    }
+
     @Test fun pin() {
         val h = Crypto.hashPin("4821")
         assertTrue(Crypto.checkPin("4821", h)); assertFalse(Crypto.checkPin("4822", h)); assertFalse(h.contains("4821"))
